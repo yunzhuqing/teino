@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(lsof -nP -iTCP -sTCP:LISTEN -a -p 67822)",
+      "Bash(lsof -nP -iTCP -sTCP:LISTEN -a -p 67820)",
+      "Bash(node -e 'console.log\\(require\\(\"/tmp/teino-tmpkey.txt\"\\).key\\)')",
+      "Bash(curl -s -X POST http://localhost:3000/api/v1/images/generations -H 'authorization: Bearer __CMDSUB_OUTPUT__' -H 'content-type: application/json' -d '{\"model\":\"gpt-image-2.6-sunburst\",\"prompt\":\"a red apple\",\"n\":1}' -w '\\\\nHTTP %{http_code}\\\\n')",
+      "Bash(curl -s -o /dev/null -w \"root: %{http_code}\\\\n\" http://localhost:3000/)",
+      "Bash(curl -s -o /dev/null -w \"127: %{http_code}\\\\n\" http://127.0.0.1:3000/)",
+      "Bash(curl -s -o /dev/null -w \"ipv6: %{http_code}\\\\n\" \"http://[::1]:3000/\")",
+      "Bash(nc -z -v 127.0.0.1 3000)",
+      "Bash(nc -z -v ::1 3000)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" https://openrouter.ai/api/v1/models)",
+      "Bash(netstat -anv -p tcp)",
+      "Bash(ps -p 67820,67822 -o pid,stat,command)",
+      "Bash(lsof -nP -iTCP:3000)",
+      "Bash(node -e 'const p=require\\(\"./package.json\"\\);console.log\\(p.scripts\\)')",
+      "Bash(node /tmp/wc-test.mjs)"
+    ]
+  }
+}

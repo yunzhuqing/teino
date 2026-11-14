@@ -45,6 +45,16 @@ test("协议：模型声明的上游协议按其自身校验供应商，可被�
   assert.deepEqual(filterCandidates(list, { ...base, apiType: "anthropic_messages" }).map((c) => c.modelId), ["claude", "plain"]);
 });
 
+test("协议族：文本请求不会命中图片模型，图片请求也不会命中文本模型", () => {
+  const list = [
+    cand("text", { modelName: "multi", apiTypes: ["openai_chat"] }),
+    cand("image", { modelName: "multi", modelApiType: "openai_images", apiTypes: ["openai_images"] }),
+    cand("inherit", { modelName: "multi", apiTypes: ["openai_images"] }),
+  ];
+  assert.deepEqual(filterCandidates(list, { model: "multi", apiType: "openai_chat", callerTagIds: [] }).map((c) => c.modelId), ["text"]);
+  assert.deepEqual(filterCandidates(list, { model: "multi", apiType: "openai_images", callerTagIds: [] }).map((c) => c.modelId), ["image", "inherit"]);
+});
+
 test("标签：调用方标签需与供应商或模型标签有交集", () => {
   const list = [cand("a", { providerTags: ["vip"] }), cand("b", { modelTagIds: ["free"] }), cand("c")];
   assert.deepEqual(filterCandidates(list, { ...base, callerTagIds: ["vip"] }).map((c) => c.modelId), ["a"]);

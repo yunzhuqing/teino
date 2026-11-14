@@ -38,7 +38,8 @@ export interface PeriodWindow {
 }
 
 export interface UsageBreakdown {
-  kind: "input" | "output" | "cacheWrite" | "cacheRead";
+  kind: "input" | "output" | "cacheWrite" | "cacheRead" | "image";
+  /** token 维度是 token 数，image 维度是图片张数 */
   tokens: number;
   unitPrice: string;
   /** 该维度的费用（定标整数，与输入金额同标度） */
@@ -51,6 +52,7 @@ export const BREAKDOWN_LABELS: Record<UsageBreakdown["kind"], string> = {
   output: "输出",
   cacheWrite: "缓存创建",
   cacheRead: "缓存命中",
+  image: "图片",
 };
 
 /**
@@ -84,12 +86,16 @@ export interface PriceSnapshot {
 
 export interface PriceInput {
   tiers: PriceTier[];
+  /** 计价单位：token（默认）或 image（按张） */
+  billingUnit?: "token" | "image";
   /** 判定档位用的上下文总量 */
   contextTokens: number;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  /** 按张计费时的图片数量 */
+  imageCount?: number;
   /** 请求声明的优先级档位（如 standard / priority / batch）；为空则倍率为 1 */
   priorityTier?: string | null;
   priorityMultipliers: Record<string, number>;
@@ -170,6 +176,15 @@ export function selectTier(tiers: PriceTier[], contextTokens: number, period: st
   return pool.length ? pool[pool.length - 1] : null;
 }
 
+/**
+ * 按张计费时选价格档：图片没有上下文区间，只按时段匹配。
+ * 优先命中请求时段；没有则回落 all 兜底档；overflow 为真时再退回任意一档，避免漏配导致白送。
+ */
+export function selectImageTier(tiers: PriceTier[], period: string, overflow = false): PriceTier | null {
+  const ordered = [...tiers].sort((a, b) => a.contextMin - b.contextMin);
+  return ordered.find((t) => t.period === period) ?? ordered.find((t) => t.period === ALL_PERIOD) ?? (overflow ? (ordered[0] ?? null) : null);
+}
+
 /** 请求优先级档位 -> 倍率；未声明的档位按 1 计 */
 export function resolveMultiplier(multipliers: Record<string, number>, priorityTier?: string | null): bigint {
   if (!priorityTier) return 10_000n;
@@ -191,26 +206,32 @@ export function resolveDiscount(discount?: string | number | null): bigint {
  * 否则运营少配一档就会白送请求。预检时传假，宁可放行也不误拦。
  */
 export function computeCost(input: PriceInput, overflow = false): PriceResult | null {
-  const matched = selectTier(input.tiers, input.contextTokens, input.period, overflow);
+  const unit = input.billingUnit ?? "token";
+  const matched = unit === "image" ? selectImageTier(input.tiers, input.period, overflow) : selectTier(input.tiers, input.contextTokens, input.period, overflow);
   if (!matched) return null;
   const tier = matched;
-  // 兜底生效说明用量超出了所有已配置区间
-  const overflowed = overflow && !(input.contextTokens >= tier.contextMin && (tier.contextMax === null || input.contextTokens < tier.contextMax));
+  // 兜底生效说明用量超出了所有已配置区间（按张计费没有区间概念，不会 overflow）
+  const overflowed =
+    unit === "token" && overflow && !(input.contextTokens >= tier.contextMin && (tier.contextMax === null || input.contextTokens < tier.contextMax));
 
   const multiplierScaled = resolveMultiplier(input.priorityMultipliers, input.priorityTier);
   const discountScaled = resolveDiscount(input.discount);
 
-  const dimensions: Array<{ kind: UsageBreakdown["kind"]; tokens: number; price: string }> = [
-    { kind: "input", tokens: input.inputTokens, price: tier.inputPrice },
-    { kind: "output", tokens: input.outputTokens, price: tier.outputPrice },
-    { kind: "cacheWrite", tokens: input.cacheWriteTokens, price: tier.cacheWritePrice },
-    { kind: "cacheRead", tokens: input.cacheReadTokens, price: tier.cacheReadPrice },
-  ];
+  const dimensions: Array<{ kind: UsageBreakdown["kind"]; tokens: number; price: string }> =
+    unit === "image"
+      ? [{ kind: "image", tokens: Math.max(1, Math.round(input.imageCount ?? 1)), price: tier.outputPrice }]
+      : [
+          { kind: "input", tokens: input.inputTokens, price: tier.inputPrice },
+          { kind: "output", tokens: input.outputTokens, price: tier.outputPrice },
+          { kind: "cacheWrite", tokens: input.cacheWriteTokens, price: tier.cacheWritePrice },
+          { kind: "cacheRead", tokens: input.cacheReadTokens, price: tier.cacheReadPrice },
+        ];
 
   const breakdown: UsageBreakdown[] = [];
   let total = 0n;
   for (const d of dimensions) {
-    const amount = charge(d.tokens, parseAmount(d.price));
+    // token 单价是「每 100 万 token」，需要除以 1e6；图片单价就是每张的价格，直接相乘
+    const amount = unit === "image" ? BigInt(Math.max(0, Math.round(d.tokens))) * parseAmount(d.price) : charge(d.tokens, parseAmount(d.price));
     total += amount;
     breakdown.push({ kind: d.kind, tokens: d.tokens, unitPrice: d.price, amount });
   }
@@ -299,6 +320,7 @@ export function baseCurrency(currencies: CurrencyRow[]): CurrencyRow | null {
 export function estimateCredits(params: {
   tiers: PriceTier[];
   billingMode: "token" | "credit";
+  billingUnit?: "token" | "image";
   currency?: string | null;
   priorityMultipliers: Record<string, number>;
   priorityTier?: string | null;
@@ -306,16 +328,19 @@ export function estimateCredits(params: {
   period: string;
   inputTokens: number;
   outputTokens: number;
+  imageCount?: number;
   currencies: CurrencyRow[];
 }): bigint | null {
   const cost = computeCost({
     tiers: params.tiers,
+    billingUnit: params.billingUnit,
     // 预检时还不知道缓存命中情况，按全部当作新增输入估算（偏保守）
     contextTokens: params.inputTokens,
     inputTokens: params.inputTokens,
     outputTokens: params.outputTokens,
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
+    imageCount: params.imageCount,
     priorityTier: params.priorityTier,
     priorityMultipliers: params.priorityMultipliers,
     discount: params.discount,

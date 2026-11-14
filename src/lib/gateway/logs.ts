@@ -20,6 +20,8 @@ export interface LogEntry {
   outputTokens?: number;
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
+  /** 图片接口返回的图片张数 */
+  imageCount?: number;
   error?: string;
 }
 

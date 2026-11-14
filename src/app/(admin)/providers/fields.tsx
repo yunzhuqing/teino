@@ -3,14 +3,19 @@
 import { useState } from "react";
 import type { TagLite } from "@/components/tag-badge";
 import { TagPicker } from "@/components/tag-picker";
-import { API_TYPES, BILLING_MODES, CURRENCY_CODES, type ApiType, type BillingMode, type CurrencyCode } from "@/lib/db/schema";
+import { API_TYPES, BILLING_MODES, BILLING_UNITS, CURRENCY_CODES, type ApiType, type BillingMode, type BillingUnit, type CurrencyCode } from "@/lib/db/schema";
 import { API_TYPE_LABELS } from "@/lib/gateway/upstream";
 import { PriceTiersEditor, type PriceTierValue } from "./price-tiers-editor";
 import { PriorityMultipliersEditor } from "./priority-multipliers-editor";
 
 const BILLING_MODE_LABELS: Record<BillingMode, string> = {
-  token: "按 token 计费（真实货币）",
-  credit: "按积分计费",
+  token: "真实货币",
+  credit: "积分",
+};
+
+const BILLING_UNIT_LABELS: Record<BillingUnit, string> = {
+  token: "按 token（每 100 万 token）",
+  image: "按张（每张图片）",
 };
 
 const CURRENCY_LABELS: Record<CurrencyCode, string> = {
@@ -22,6 +27,7 @@ const API_TYPE_HINTS: Record<ApiType, string> = {
   openai_chat: "POST {base}/chat/completions",
   openai_responses: "POST {base}/responses",
   anthropic_messages: "POST {base}/messages",
+  openai_images: "POST {base}/images/generations、/images/edits",
 };
 
 interface ProviderValue {
@@ -98,6 +104,7 @@ interface ModelValue {
   priority: number;
   weight: number;
   billingMode: BillingMode;
+  billingUnit: BillingUnit;
   currency: CurrencyCode | null;
   priorityMultipliers: Record<string, number>;
   /** numeric 字符串，1 = 无折扣 */
@@ -127,8 +134,9 @@ export function ModelFields({
   model?: ModelValue;
   tags: TagLite[];
 }) {
-  // 计费模式是纯客户端联动：credit 模式下币种无意义，选择框随之禁用
+  // 计费模式与计价单位都是纯客户端联动：credit 模式不需要币种；按张计费时隐藏 token 维度
   const [billingMode, setBillingMode] = useState<BillingMode>(model?.billingMode ?? "token");
+  const [billingUnit, setBillingUnit] = useState<BillingUnit>(model?.billingUnit ?? "token");
 
   return (
     <>
@@ -189,10 +197,10 @@ export function ModelFields({
       <p className="-mt-2 text-xs text-zinc-500">权重为 0 表示仅在同层其他上游都失败时兜底使用。</p>
       <div className="rounded-xl border border-zinc-900/10 bg-white/50 p-4">
         <h3 className="mb-3 text-sm font-medium text-zinc-700">计费</h3>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <label className="label" htmlFor="m-billing">
-              计费模式
+              计费方式
             </label>
             <select
               id="m-billing"
@@ -204,6 +212,24 @@ export function ModelFields({
               {BILLING_MODES.map((m) => (
                 <option key={m} value={m}>
                   {BILLING_MODE_LABELS[m]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="m-unit">
+              计价单位
+            </label>
+            <select
+              id="m-unit"
+              name="billingUnit"
+              value={billingUnit}
+              onChange={(e) => setBillingUnit(e.target.value as BillingUnit)}
+              className="input"
+            >
+              {BILLING_UNITS.map((u) => (
+                <option key={u} value={u}>
+                  {BILLING_UNIT_LABELS[u]}
                 </option>
               ))}
             </select>
@@ -222,6 +248,9 @@ export function ModelFields({
             </select>
           </div>
         </div>
+        {billingUnit === "image" ? (
+          <p className="mt-2 text-xs text-zinc-500">按张计费时，价格档里的「输出」单价即每张图片的价格，上下文、缓存维度不参与计算。</p>
+        ) : null}
         <div className="mt-4">
           <label className="label" htmlFor="m-discount">
             供应商折扣
@@ -238,6 +267,7 @@ export function ModelFields({
         </div>
         <div className="mt-4 space-y-4">
           <PriceTiersEditor
+            unit={billingUnit}
             defaultValue={model?.prices?.map((p) => ({
               contextMin: String(p.contextMin),
               contextMax: p.contextMax === null ? "" : String(p.contextMax),
@@ -251,8 +281,9 @@ export function ModelFields({
           <PriorityMultipliersEditor defaultValue={model?.priorityMultipliers} />
         </div>
         <p className="mt-3 text-xs text-zinc-500">
-          单价的单位是「每 100 万 token」，按 {billingMode === "credit" ? "积分" : "所选币种"} 填写；四个维度分别乘以各自 token 数后求和，再乘优先级倍率与供应商折扣。
-          请求实际用量由上游回报，预检时按上下文长度估算。
+          {billingUnit === "image"
+            ? `「输出」单价是每张图片的价格，按 ${billingMode === "credit" ? "积分" : "所选币种"} 填写；实际张数取上游返回的图片数，再乘优先级倍率与供应商折扣。`
+            : `单价的单位是「每 100 万 token」，按 ${billingMode === "credit" ? "积分" : "所选币种"} 填写；四个维度分别乘以各自 token 数后求和，再乘优先级倍率与供应商折扣。请求实际用量由上游回报，预检时按上下文长度估算。`}
         </p>
       </div>
       <div>

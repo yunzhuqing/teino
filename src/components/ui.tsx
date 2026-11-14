@@ -23,6 +23,18 @@ export function EmptyState({ icon, title, hint }: { icon: ReactNode; title: stri
   );
 }
 
+/** 已预留入口、尚未上线的功能页 */
+export function ComingSoon({ title, description, icon }: { title: string; description: string; icon: ReactNode }) {
+  return (
+    <>
+      <PageHeader title={title} description={description} />
+      <div className="glass">
+        <EmptyState icon={icon} title="功能即将上线" hint="入口已预留，功能正在开发中，上线后可直接在这里使用。" />
+      </div>
+    </>
+  );
+}
+
 export function StatusDot({ on }: { on: boolean }) {
   return (
     <span className={`inline-flex items-center gap-1.5 text-xs ${on ? "text-emerald-600" : "text-zinc-500"}`}>

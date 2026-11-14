@@ -4,28 +4,41 @@ export const API_TYPE_LABELS: Record<ApiType, string> = {
   openai_chat: "Chat Completions",
   openai_responses: "OpenAI Responses",
   anthropic_messages: "Anthropic Messages",
+  openai_images: "OpenAI Images",
 };
 
 const PATHS: Record<ApiType, string> = {
   openai_chat: "/chat/completions",
   openai_responses: "/responses",
   anthropic_messages: "/messages",
+  openai_images: "/images/generations",
 };
 
+/** 图片接口的两个操作：生成与编辑 */
+export type ImageOperation = "generations" | "edits";
+
 /** baseUrl 形如 https://api.openai.com/v1 或 https://api.anthropic.com/v1 */
-export function buildUpstreamUrl(baseUrl: string, apiType: ApiType): string {
-  return baseUrl.replace(/\/+$/, "") + PATHS[apiType];
+export function buildUpstreamUrl(baseUrl: string, apiType: ApiType, operation?: ImageOperation): string {
+  const base = baseUrl.replace(/\/+$/, "");
+  if (apiType === "openai_images") return `${base}/images/${operation ?? "generations"}`;
+  return base + PATHS[apiType];
 }
 
 const PASSTHROUGH_HEADERS = ["anthropic-version", "anthropic-beta", "openai-beta", "accept"];
 
+/**
+ * contentType 为 null 时不主动设置 content-type：multipart 请求必须让 fetch 自己
+ * 生成带 boundary 的头，手写会破坏请求体。
+ */
 export function buildUpstreamHeaders(
   apiType: ApiType,
   apiKey: string,
   incoming: Headers,
   extra: Record<string, string>,
+  contentType: string | null = "application/json",
 ): Headers {
-  const h = new Headers({ "content-type": "application/json" });
+  const h = new Headers();
+  if (contentType) h.set("content-type", contentType);
   for (const name of PASSTHROUGH_HEADERS) {
     const v = incoming.get(name);
     if (v) h.set(name, v);

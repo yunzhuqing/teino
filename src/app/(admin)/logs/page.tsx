@@ -31,7 +31,7 @@ export default async function LogsPage() {
                   <th>调用方</th>
                   <th className="text-right">尝试</th>
                   <th className="text-right">延迟</th>
-                  <th className="text-right">Tokens 入/出</th>
+                  <th className="text-right">Tokens / 图片</th>
                   <th className="text-right">缓存 命中/创建</th>
                   <th className="text-right">费用</th>
                   <th className="text-right">积分</th>
@@ -60,7 +60,7 @@ export default async function LogsPage() {
                     <td className={`text-right tabular-nums ${l.attempts > 1 ? "text-amber-600" : "text-zinc-500"}`}>{l.attempts}</td>
                     <td className="text-right tabular-nums text-zinc-700">{formatNumber(l.latencyMs)} ms</td>
                     <td className="text-right text-xs tabular-nums text-zinc-500">
-                      {formatNumber(l.inputTokens)} / {formatNumber(l.outputTokens)}
+                      {l.imageCount > 0 ? `${l.imageCount} 张` : `${formatNumber(l.inputTokens)} / ${formatNumber(l.outputTokens)}`}
                     </td>
                     <td className="text-right text-xs tabular-nums text-zinc-500">
                       {l.cacheReadTokens || l.cacheWriteTokens ? (

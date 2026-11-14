@@ -59,6 +59,7 @@ export async function getProvidersWithModels() {
         priority: models.priority,
         weight: models.weight,
         billingMode: models.billingMode,
+        billingUnit: models.billingUnit,
         currency: models.currency,
         priorityMultipliers: models.priorityMultipliers,
         discount: models.discount,

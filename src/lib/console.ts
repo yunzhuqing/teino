@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, lt, or, sql, sum, type SQL } from "drizzle-orm";
 import { requireUserPage } from "./auth";
 import { db } from "./db";
-import { API_TYPES, apiKeys, creditLedger, currencies, entityTags, providers, requestLogs, type CurrencyCode } from "./db/schema";
+import { API_TYPES, apiKeys, creditLedger, currencies, entityTags, providers, requestLogs, type ApiType, type CurrencyCode } from "./db/schema";
 import { formatAmount, parseAmount, toBase, type CurrencyRow } from "./billing/pricing";
 import { basePriceTier, loadCatalog, visibleEntries } from "./gateway/catalog";
 import type { DateRange } from "./date-range";
@@ -173,6 +173,7 @@ export async function getMyLogs({ apiKeyId, model, range, page }: LogFilters) {
       outputTokens: requestLogs.outputTokens,
       cacheReadTokens: requestLogs.cacheReadTokens,
       cacheWriteTokens: requestLogs.cacheWriteTokens,
+      imageCount: requestLogs.imageCount,
       costOriginal: requestLogs.costOriginal,
       currency: requestLogs.currency,
       creditsCharged: requestLogs.creditsCharged,
@@ -209,6 +210,20 @@ export async function getMyLogModels(range: DateRange) {
     .where(and(eq(requestLogs.userId, user.id), gte(requestLogs.createdAt, range.start), lt(requestLogs.createdAt, range.end)))
     .orderBy(asc(requestLogs.model));
   return rows.map((r) => r.model);
+}
+
+const TEXT_API_TYPES = API_TYPES.filter((t) => t !== "openai_images");
+
+/**
+ * 一个候选能接受的请求协议：
+ * - 声明了图片协议 → 只能走图片接口
+ * - 声明了文本协议 → 三种文本协议之间可互转
+ * - 未声明 → 沿用供应商支持的协议
+ */
+function acceptedApiTypes(entry: { modelApiType: ApiType | null; provider: { apiTypes: readonly ApiType[] } }): ApiType[] {
+  if (entry.modelApiType === "openai_images") return ["openai_images"];
+  if (entry.modelApiType) return [...TEXT_API_TYPES];
+  return [...entry.provider.apiTypes];
 }
 
 /** 该用户（经其任一 Key）能调用的模型，按模型名聚合各候选上游的价格 */
@@ -257,8 +272,9 @@ export async function getMyModels() {
           discount: Number(e.discount),
           primary: e.priority === top,
           billingMode: e.billingMode,
+          billingUnit: e.billingUnit,
           currency: e.currency,
-          apiTypes: e.modelApiType ? [...API_TYPES] : [...e.provider.apiTypes],
+          apiTypes: acceptedApiTypes(e),
           tiers: [...e.prices].sort((a, b) => a.period.localeCompare(b.period) || a.contextMin - b.contextMin).map((p) => ({
             id: p.id,
             period: p.period,
@@ -270,8 +286,8 @@ export async function getMyModels() {
             cacheWrite: Number(p.cacheWritePrice),
           })),
         })),
-        // 声明了上游协议的模型由网关做协议转换，任何请求协议都能调用
-        apiTypes: entries.some((e) => e.modelApiType) ? [...API_TYPES] : [...new Set(entries.flatMap((e) => e.provider.apiTypes))],
+        // 文本协议之间由网关做协议转换；图片协议与文本协议互不相通
+        apiTypes: [...new Set(entries.flatMap(acceptedApiTypes))],
         tiered: entries.some((e) => e.prices.length > 1),
         prices: primary.flatMap((e) => {
           const tier = basePriceTier(e.prices);
@@ -281,6 +297,7 @@ export async function getMyModels() {
           return [
             {
               billingMode: e.billingMode,
+              billingUnit: e.billingUnit,
               currency: e.currency,
               input: apply(tier.inputPrice),
               output: apply(tier.outputPrice),

@@ -15,6 +15,8 @@ export default async function DocsPage() {
     ["POST", "/v1/chat/completions", "OpenAI Chat Completions"],
     ["POST", "/v1/responses", "OpenAI Responses API"],
     ["POST", "/v1/messages", "Anthropic Messages API"],
+    ["POST", "/v1/images/generations", "OpenAI Images · 图片生成（JSON）"],
+    ["POST", "/v1/images/edits", "OpenAI Images · 图片编辑（multipart）"],
     ["GET", "/v1/models", "可用模型列表"],
   ];
 
@@ -70,6 +72,31 @@ const msg = await client.messages.create({
   -d '{"model":"gpt-4o","stream":true,"messages":[{"role":"user","content":"Hi"}]}'`}</Code>
         </section>
 
+        <section className="glass space-y-3 p-5">
+          <h2 className="text-sm font-semibold">图片生成与编辑</h2>
+          <p className="text-sm text-zinc-700">
+            图片接口兼容 OpenAI Images 协议。模型需把上游协议设为 <code className="font-mono text-violet-700">openai_images</code>，或在供应商勾选 OpenAI Images 后沿用请求协议。
+          </p>
+          <Code>{`# 生成（JSON）
+curl ${base}/images/generations \\
+  -H "Authorization: Bearer sk-tn-..." \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"gpt-image-1","prompt":"一只宇航员橘猫，水彩风格","n":1,"size":"1024x1024"}'
+
+# 编辑（multipart/form-data）
+curl ${base}/images/edits \\
+  -H "Authorization: Bearer sk-tn-..." \\
+  -F "model=gpt-image-1" \\
+  -F "prompt=把背景换成日落海边" \\
+  -F "image=@./input.png"`}</Code>
+          <ul className="list-disc space-y-1.5 pl-5 text-sm text-zinc-700">
+            <li>返回体原样透传：<code className="font-mono text-violet-700">b64_json</code> 与 <code className="font-mono text-violet-700">url</code> 都支持，可在请求里用 response_format 指定。</li>
+            <li>图片接口不做跨协议转换；生成、编辑分别对应上游的 <code className="font-mono">/images/generations</code> 与 <code className="font-mono">/images/edits</code>。</li>
+            <li>路由、标签、优先级、权重、故障转移与文本接口一致；响应头同样带 <code className="font-mono text-violet-700">x-gateway-provider</code> 与 <code className="font-mono text-violet-700">x-gateway-attempts</code>。</li>
+            <li>编辑接口受平台请求体大小限制，建议直接上传图片；超大文件请先压缩或改用供应商的直传方案。</li>
+          </ul>
+        </section>
+
         <section className="glass p-5">
           <h2 className="mb-3 text-sm font-semibold">路由规则</h2>
           <ol className="list-decimal space-y-2 pl-5 text-sm text-zinc-700">
@@ -113,6 +140,7 @@ const res = await client.responses.create({
             <li>
               响应头 <code className="font-mono text-violet-700">x-gateway-upstream-api</code> 标明转换后的上游协议，请求日志「接口」列显示转换方向。
             </li>
+            <li>图片协议（OpenAI Images）不参与上述转换，请求与响应均按 OpenAI Images 协议原样转发。</li>
           </ul>
         </section>
 
@@ -123,8 +151,8 @@ const res = await client.responses.create({
               计费由 <code className="font-mono text-violet-700">BILLING_ENABLED</code> 控制，默认关闭；关闭时只记录 token 用量。
             </li>
             <li>
-              每个模型在「供应商与模型」里选择<b>按 token 计费</b>（真实货币，需选币种）或<b>按积分计费</b>，并配置价格档：
-              上下文区间 × 时段，四个维度（输入 / 输出 / 缓存创建 / 缓存命中）各自的单价，单位是「每 100 万 token」。
+              每个模型在「供应商与模型」里配置<b>计费方式</b>（真实货币，需选币种 / 积分）和<b>计价单位</b>（按 token / 按张），再配置价格档：
+              按 token 时是上下文区间 × 时段的四个维度单价（每 100 万 token）；按张时是每个时段的「输出」单价（每张图片），图片张数取上游返回的 data 数量。
             </li>
             <li>
               实际费用 = 各维度 token 数 × 对应单价之和 × 请求优先级倍率。倍率取自请求体的 <code className="font-mono text-violet-700">service_tier</code> /{' '}

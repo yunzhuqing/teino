@@ -1,12 +1,13 @@
 import "server-only";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { db } from "../db";
-import { apiKeys, entityTags, models, modelPrices, providers, users, type BillingMode, type CurrencyCode } from "../db/schema";
+import { apiKeys, entityTags, models, modelPrices, providers, users, type BillingMode, type BillingUnit, type CurrencyCode } from "../db/schema";
 import { ALL_PERIOD, type PriceTier } from "../billing/pricing";
 import { isVisibleTo, type RouteCandidate } from "./routing";
 
 export interface CatalogEntry extends RouteCandidate {
   billingMode: BillingMode;
+  billingUnit: BillingUnit;
   currency: CurrencyCode | null;
   discount: string;
   prices: PriceTier[];
@@ -28,6 +29,7 @@ export async function loadCatalog(): Promise<CatalogEntry[]> {
         weight: models.weight,
         modelEnabled: models.enabled,
         billingMode: models.billingMode,
+        billingUnit: models.billingUnit,
         currency: models.currency,
         discount: models.discount,
         providerId: providers.id,
@@ -83,6 +85,7 @@ export async function loadCatalog(): Promise<CatalogEntry[]> {
     modelEnabled: r.modelEnabled,
     modelTagIds: tagsOf.get(`model:${r.modelId}`) ?? [],
     billingMode: r.billingMode,
+    billingUnit: r.billingUnit,
     currency: r.currency,
     discount: r.discount,
     prices: pricesOf.get(r.modelId) ?? [],

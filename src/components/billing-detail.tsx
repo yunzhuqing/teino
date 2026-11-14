@@ -61,6 +61,8 @@ function DetailBody(props: BillingDetailProps & { onClose: () => void }) {
   const multiplier = snap ? snap.multiplier : props.multiplier ? Number(props.multiplier) : 1;
   // 旧快照没有折扣字段，视为无折扣
   const discount = snap?.discount ?? 1;
+  // 按张计费的明细里没有 token 维度，表头与数量单位随之调整
+  const imageBilling = snap?.breakdown.some((b) => b.kind === "image") ?? false;
   const money = (v: string | null | undefined, code?: string | null) => formatMoney(v, code ?? props.currency);
 
   return (
@@ -98,8 +100,8 @@ function DetailBody(props: BillingDetailProps & { onClose: () => void }) {
                 <thead>
                   <tr className="border-b border-zinc-900/10 text-zinc-500">
                     <th className="px-3 py-2 text-left font-medium">计费维度</th>
-                    <th className="px-3 py-2 text-right font-medium">Token</th>
-                    <th className="px-3 py-2 text-right font-medium">单价 /M</th>
+                    <th className="px-3 py-2 text-right font-medium">{imageBilling ? "张数" : "Token"}</th>
+                    <th className="px-3 py-2 text-right font-medium">{imageBilling ? "单价 / 张" : "单价 /M"}</th>
                     <th className="px-3 py-2 text-right font-medium">小计</th>
                   </tr>
                 </thead>

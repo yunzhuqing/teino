@@ -2,11 +2,12 @@ import { formatMoney } from "@/components/ui";
 import type { getMyModels } from "@/lib/console";
 
 export type ModelRow = Awaited<ReturnType<typeof getMyModels>>["models"][number];
-type Unit = { billingMode: string; currency: string | null };
+type Unit = { billingMode: string; currency: string | null; billingUnit?: string };
 
 export function formatModelPrice(value: number, unit: Unit) {
-  if (unit.billingMode === "credit") return `${new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 8 }).format(value)} 积分`;
-  return formatMoney(value, unit.currency);
+  const suffix = unit.billingUnit === "image" ? " / 张" : "";
+  if (unit.billingMode === "credit") return `${new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 8 }).format(value)} 积分${suffix}`;
+  return `${formatMoney(value, unit.currency)}${suffix}`;
 }
 
 export function discountLabel(discount: number) {

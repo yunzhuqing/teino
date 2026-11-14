@@ -1,6 +1,6 @@
 import type { ApiType } from "../db/schema";
 import type { IrRequest, IrResponse, IrStreamEvent, IrUsage, Obj } from "./ir";
-import { CODECS, extractErrorMessage, type EncodeContext } from "./protocol";
+import { CODECS, extractErrorMessage, type EncodeContext, type TextApiType } from "./protocol";
 import { parseSseStream, serializeSse } from "./sse";
 import { errorBody } from "./upstream";
 
@@ -10,12 +10,12 @@ import { errorBody } from "./upstream";
  */
 
 /** 解析客户端请求为 IR；不支持的字段抛 UnsupportedFieldError */
-export function parseClientRequest(apiType: ApiType, body: Obj): IrRequest {
+export function parseClientRequest(apiType: TextApiType, body: Obj): IrRequest {
   return CODECS[apiType].parseRequest(body);
 }
 
 /** 由 IR 构建发往上游的请求体；Anthropic 要求 max_tokens 必填，缺省时用兜底值 */
-export function buildUpstreamRequest(apiType: ApiType, ir: IrRequest, upstreamModel: string, defaultMaxTokens: number): Obj {
+export function buildUpstreamRequest(apiType: TextApiType, ir: IrRequest, upstreamModel: string, defaultMaxTokens: number): Obj {
   const withMax = apiType === "anthropic_messages" && ir.maxTokens === undefined ? { ...ir, maxTokens: defaultMaxTokens } : ir;
   return CODECS[apiType].buildRequest(withMax, upstreamModel);
 }
@@ -25,7 +25,7 @@ function stripReasoning(ir: IrResponse): IrResponse {
   return { ...ir, content: ir.content.filter((p) => p.type !== "reasoning") };
 }
 
-export function convertResponse(upstream: ApiType, client: ApiType, body: unknown, ctx: EncodeContext): Obj {
+export function convertResponse(upstream: TextApiType, client: TextApiType, body: unknown, ctx: EncodeContext): Obj {
   return CODECS[client].buildResponse(stripReasoning(CODECS[upstream].parseResponse(body)), ctx);
 }
 
@@ -72,8 +72,8 @@ async function* tapUsage(events: AsyncIterable<IrStreamEvent>, usage: IrUsage): 
 
 /** 上游 SSE 字节流 → 客户端协议 SSE 字节流；done 在流结束 / 出错 / 取消时 resolve usage */
 export function convertStream(
-  upstream: ApiType,
-  client: ApiType,
+  upstream: TextApiType,
+  client: TextApiType,
   body: ReadableStream<Uint8Array>,
   ctx: EncodeContext,
 ): { stream: ReadableStream<Uint8Array>; done: Promise<{ usage: IrUsage; error?: string }> } {

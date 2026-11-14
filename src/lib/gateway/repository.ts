@@ -12,9 +12,11 @@ import {
   tags,
   users,
   type BillingMode,
+  type BillingUnit,
   type CurrencyCode,
 } from "../db/schema";
 import type { PriceTier } from "../billing/pricing";
+import type { BillingTarget } from "../billing/settle";
 import type { RouteCandidate } from "./routing";
 
 export interface CallerContext {
@@ -28,6 +30,7 @@ export interface CallerContext {
 export interface CandidateWithSecret extends RouteCandidate {
   defaultMaxTokens: number | null;
   billingMode: BillingMode;
+  billingUnit: BillingUnit;
   currency: CurrencyCode | null;
   priorityMultipliers: Record<string, number>;
   /** 供应商折扣率（numeric 字符串，1 = 无折扣） */
@@ -42,6 +45,20 @@ export interface CandidateWithSecret extends RouteCandidate {
 }
 
 export type CallerResult = { ok: true; caller: CallerContext } | { ok: false; reason: string };
+
+/** 从路由候选里取出计费需要的字段（文本与图片请求共用） */
+export function toBillingTarget(target: CandidateWithSecret): BillingTarget {
+  return {
+    modelId: target.modelId,
+    modelName: target.modelName,
+    billingMode: target.billingMode,
+    billingUnit: target.billingUnit,
+    currency: target.currency,
+    priorityMultipliers: target.priorityMultipliers,
+    discount: target.discount,
+    prices: target.prices,
+  };
+}
 
 /**
  * 一次并行加载：调用方（Key + 用户 + 标签）、候选模型及其标签、请求头标签。
@@ -133,6 +150,7 @@ export async function loadRoutingContext(keyHash: string, modelName: string, req
     modelEnabled: r.modelEnabled,
     modelTagIds: modelTags.get(r.modelId) ?? [],
     billingMode: r.billingMode,
+    billingUnit: r.billingUnit,
     currency: r.currency,
     priorityMultipliers: r.priorityMultipliers,
     discount: r.discount,
@@ -169,6 +187,7 @@ function loadCandidates(modelName: string) {
       weight: models.weight,
       modelEnabled: models.enabled,
       billingMode: models.billingMode,
+      billingUnit: models.billingUnit,
       currency: models.currency,
       priorityMultipliers: models.priorityMultipliers,
       discount: models.discount,

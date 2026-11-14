@@ -80,11 +80,54 @@ body {
   }
 }
 
+/* 侧边栏：首次进入时菜单项依次滑入（--i 为序号） */
+@keyframes nav-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+.nav-in {
+  animation: nav-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 22ms);
+}
+
+/* 侧边栏：等待页面数据时，被点击的菜单项上扫过一道光 */
+.nav-sweep {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  pointer-events: none;
+}
+.nav-sweep::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.22), transparent);
+  transform: translateX(-100%);
+  opacity: 0;
+}
+.nav-sweep.is-pending::after {
+  opacity: 1;
+  animation: nav-sweep 0.9s ease-in-out infinite;
+}
+@keyframes nav-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aurora::before,
   .aurora::after,
   .aurora span {
     animation: none;
+  }
+  [data-sidebar],
+  [data-sidebar] * {
+    transition-duration: 0s !important;
+    animation: none !important;
   }
 }
 

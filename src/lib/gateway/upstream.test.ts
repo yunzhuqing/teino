@@ -6,6 +6,16 @@ test("buildUpstreamUrl 拼接路径并去除多余斜杠", () => {
   assert.equal(buildUpstreamUrl("https://api.openai.com/v1/", "openai_chat"), "https://api.openai.com/v1/chat/completions");
   assert.equal(buildUpstreamUrl("https://api.openai.com/v1", "openai_responses"), "https://api.openai.com/v1/responses");
   assert.equal(buildUpstreamUrl("https://api.anthropic.com/v1", "anthropic_messages"), "https://api.anthropic.com/v1/messages");
+  assert.equal(buildUpstreamUrl("https://api.openai.com/v1", "openai_images", "generations"), "https://api.openai.com/v1/images/generations");
+  assert.equal(buildUpstreamUrl("https://api.openai.com/v1/", "openai_images", "edits"), "https://api.openai.com/v1/images/edits");
+});
+
+test("buildUpstreamHeaders 在 multipart 请求中不手写 content-type，交给 fetch 生成 boundary", () => {
+  const h = buildUpstreamHeaders("openai_images", "up-key", new Headers(), {}, null);
+  assert.equal(h.get("content-type"), null);
+  assert.equal(h.get("authorization"), "Bearer up-key");
+  // 默认仍是 JSON
+  assert.equal(buildUpstreamHeaders("openai_images", "up-key", new Headers(), {}).get("content-type"), "application/json");
 });
 
 test("buildUpstreamHeaders 按协议设置鉴权头，且不透传调用方的 Key", () => {

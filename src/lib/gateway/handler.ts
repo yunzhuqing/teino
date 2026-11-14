@@ -1,16 +1,16 @@
 import "server-only";
 import { after } from "next/server";
-import { BILLING_ENABLED, estimateCredits, settleRequest, type BillingTarget } from "../billing/settle";
+import { BILLING_ENABLED, estimateCredits, settleRequest } from "../billing/settle";
 import { estimateInputTokens, estimateOutputTokens } from "../billing/estimate";
 import { formatCredit, parseCredit } from "../billing/money";
 import { selectPeriod } from "../billing/pricing";
 import { sha256 } from "../crypto";
-import type { ApiType } from "../db/schema";
 import { buildUpstreamRequest, convertErrorBody, convertResponse, convertStream, parseClientRequest } from "./convert";
 import { callUpstream, errorResponse, extractKey, parseJsonObject, pickHeaders } from "./http";
 import type { IrRequest } from "./ir";
+import type { TextApiType } from "./protocol";
 import { writeLog, type LogEntry } from "./logs";
-import { loadRoutingContext, type CandidateWithSecret } from "./repository";
+import { loadRoutingContext, toBillingTarget, type CandidateWithSecret } from "./repository";
 import { planRoute, upstreamApiType } from "./routing";
 import { isRetryableStatus, mergeUsage, tapSseUsage, type Usage } from "./upstream";
 
@@ -32,20 +32,7 @@ function readPriorityTier(req: Request, body: Record<string, unknown>): string |
   return header?.trim() || null;
 }
 
-/** 从路由候选里取出计费需要的字段 */
-function billingTarget(target: CandidateWithSecret): BillingTarget {
-  return {
-    modelId: target.modelId,
-    modelName: target.modelName,
-    billingMode: target.billingMode,
-    currency: target.currency,
-    priorityMultipliers: target.priorityMultipliers,
-    discount: target.discount,
-    prices: target.prices,
-  };
-}
-
-export async function handleGatewayRequest(req: Request, apiType: ApiType): Promise<Response> {
+export async function handleGatewayRequest(req: Request, apiType: TextApiType): Promise<Response> {
   const started = Date.now();
   const key = extractKey(req);
   if (!key) return errorResponse(apiType, 401, "缺少 API Key（Authorization: Bearer 或 x-api-key）");
@@ -92,11 +79,12 @@ export async function handleGatewayRequest(req: Request, apiType: ApiType): Prom
       apiKeyId: caller.apiKeyId,
       userId: caller.userId,
       requestLogId,
-      target: billingTarget(chargedTarget),
+      target: toBillingTarget(chargedTarget),
       inputTokens: usage.inputTokens ?? 0,
       outputTokens: usage.outputTokens ?? 0,
       cacheReadTokens: usage.cacheReadTokens ?? 0,
       cacheWriteTokens: usage.cacheWriteTokens ?? 0,
+      imageCount: 0,
       priorityTier,
       periods,
       currencies,
@@ -128,9 +116,10 @@ export async function handleGatewayRequest(req: Request, apiType: ApiType): Prom
     const target = plan[0];
     const period = selectPeriod(periods, new Date());
     const estimated = estimateCredits({
-      target: billingTarget(target),
+      target: toBillingTarget(target),
       inputTokens: estimateInputTokens(body),
       outputTokens: estimateOutputTokens(body, target.defaultMaxTokens ?? DEFAULT_MAX_TOKENS),
+      imageCount: 0,
       priorityTier,
       period,
       currencies,
@@ -149,7 +138,8 @@ export async function handleGatewayRequest(req: Request, apiType: ApiType): Prom
   const ctx = { model, request: body };
 
   for (const target of plan) {
-    const upstream = upstreamApiType(target, apiType);
+    // 路由已按协议族过滤：文本请求不会命中图片模型
+    const upstream = upstreamApiType(target, apiType) as TextApiType;
     const converting = upstream !== apiType;
 
     let upstreamBody: Record<string, unknown>;
@@ -173,7 +163,7 @@ export async function handleGatewayRequest(req: Request, apiType: ApiType): Prom
 
     let res: Response;
     try {
-      res = await callUpstream(req, upstream, target, upstreamBody);
+      res = await callUpstream(req, upstream, target, JSON.stringify(upstreamBody));
     } catch (err) {
       errors.push(`${target.provider.name}: ${errMsg(err)}`);
       if (req.signal.aborted) break;

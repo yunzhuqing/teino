@@ -70,9 +70,12 @@ export function ModelTable({
                     <Pill className={m.billingMode === "credit" ? "border-violet-500/25 bg-violet-500/10 text-violet-700" : "border-amber-500/25 bg-amber-500/10 text-amber-700"}>
                       {m.billingMode === "credit" ? "积分" : (m.currency ?? "未选币种")}
                     </Pill>
+                    <Pill className="border-sky-500/25 bg-sky-500/10 text-sky-700">{m.billingUnit === "image" ? "按张" : "按 token"}</Pill>
                     <span className="text-xs text-zinc-500">{m.prices.length} 档</span>
-                    {/* 主档（最低上下文档）的输入单价，让运营一眼看出量级 */}
-                    {m.prices[0] ? <span className="font-mono text-[11px] text-zinc-500">入 {m.prices[0].inputPrice}/M</span> : null}
+                    {/* 主档的单价，让运营一眼看出量级 */}
+                    {m.prices[0] ? (
+                      <span className="font-mono text-[11px] text-zinc-500">{m.billingUnit === "image" ? `每张 ${m.prices[0].outputPrice}` : `入 ${m.prices[0].inputPrice}/M`}</span>
+                    ) : null}
                     {Number(m.discount) !== 1 ? (
                       <Pill className="border-emerald-500/25 bg-emerald-500/10 text-emerald-700">×{Number(m.discount)} 折扣</Pill>
                     ) : null}

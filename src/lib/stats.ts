@@ -21,6 +21,7 @@ export async function getRecentLogs(limit = 100) {
       outputTokens: requestLogs.outputTokens,
       cacheReadTokens: requestLogs.cacheReadTokens,
       cacheWriteTokens: requestLogs.cacheWriteTokens,
+      imageCount: requestLogs.imageCount,
       costOriginal: requestLogs.costOriginal,
       currency: requestLogs.currency,
       creditsCharged: requestLogs.creditsCharged,

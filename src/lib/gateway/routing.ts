@@ -50,12 +50,22 @@ export function upstreamApiType(c: Pick<RouteCandidate, "modelApiType">, request
   return c.modelApiType ?? requestApiType;
 }
 
+/**
+ * 文本协议（Chat / Responses / Anthropic）之间可以互相转换；图片协议是独立的一族，
+ * 不能被文本请求命中，反之亦然。否则会把图片模型当成可转换的上游去调用。
+ */
+export function isProtocolFamilyCompatible(a: ApiType, b: ApiType): boolean {
+  return (a === "openai_images") === (b === "openai_images");
+}
+
 export function filterCandidates<T extends RouteCandidate>(candidates: readonly T[], req: RouteRequest): T[] {
   const required = req.requiredTagIds ?? [];
 
   return candidates.filter((c) => {
     if (c.modelName !== req.model || !c.modelEnabled) return false;
-    if (!c.provider.enabled || !c.provider.apiTypes.includes(upstreamApiType(c, req.apiType))) return false;
+    const upstream = upstreamApiType(c, req.apiType);
+    if (!isProtocolFamilyCompatible(upstream, req.apiType)) return false;
+    if (!c.provider.enabled || !c.provider.apiTypes.includes(upstream)) return false;
 
     if (req.callerTagIds.length === 0 && required.length === 0) return true;
     const tags = new Set([...c.provider.tagIds, ...c.modelTagIds]);

@@ -1,7 +1,7 @@
 import "server-only";
 import { eq, sql } from "drizzle-orm";
 import { db } from "../db";
-import { apiKeys, creditLedger, requestLogs, type BillingMode, type CurrencyCode } from "../db/schema";
+import { apiKeys, creditLedger, requestLogs, type BillingMode, type BillingUnit, type CurrencyCode } from "../db/schema";
 import { estimateCredits as estimateCreditsPure, selectPeriod, settle, computeCost, type CurrencyRow, type PeriodWindow, type PriceSnapshot, type PriceTier } from "./pricing";
 import { formatAmount, formatCredit } from "./money";
 
@@ -15,6 +15,8 @@ export interface BillingTarget {
   modelId: string;
   modelName: string;
   billingMode: BillingMode;
+  /** token：按每百万 token；image：按每张图片 */
+  billingUnit: BillingUnit;
   currency: CurrencyCode | null;
   priorityMultipliers: Record<string, number>;
   /** 模型折扣率（numeric 字符串） */
@@ -31,6 +33,8 @@ export interface ChargeInput {
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  /** 按张计费时的图片数量 */
+  imageCount: number;
   priorityTier: string | null;
   periods: PeriodWindow[];
   currencies: CurrencyRow[];
@@ -50,6 +54,7 @@ export async function settleRequest(input: ChargeInput): Promise<void> {
     const cost = computeCost(
       {
         tiers: input.target.prices,
+        billingUnit: input.target.billingUnit,
         // 档位判定只看输入侧总量（新增输入 + 缓存命中 + 缓存写入），与 OpenAI 官方分档口径一致。
         // 若把输出也算进来，一个缓存命中很多的长对话会被推到更高价位，与上游账单对不上。
         contextTokens: input.inputTokens + input.cacheReadTokens + input.cacheWriteTokens,
@@ -57,6 +62,7 @@ export async function settleRequest(input: ChargeInput): Promise<void> {
         outputTokens: input.outputTokens,
         cacheReadTokens: input.cacheReadTokens,
         cacheWriteTokens: input.cacheWriteTokens,
+        imageCount: input.imageCount,
         priorityTier: input.priorityTier,
         priorityMultipliers: input.target.priorityMultipliers,
         discount: input.target.discount,
@@ -158,6 +164,7 @@ export function estimateCredits(params: {
   target: BillingTarget;
   inputTokens: number;
   outputTokens: number;
+  imageCount: number;
   priorityTier: string | null;
   period: string;
   currencies: CurrencyRow[];
@@ -165,6 +172,7 @@ export function estimateCredits(params: {
   return estimateCreditsPure({
     tiers: params.target.prices,
     billingMode: params.target.billingMode,
+    billingUnit: params.target.billingUnit,
     currency: params.target.currency,
     priorityMultipliers: params.target.priorityMultipliers,
     priorityTier: params.priorityTier,
@@ -172,6 +180,7 @@ export function estimateCredits(params: {
     period: params.period,
     inputTokens: params.inputTokens,
     outputTokens: params.outputTokens,
+    imageCount: params.imageCount,
     currencies: params.currencies,
   });
 }

@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
-import { API_TYPES, BILLING_MODES, CURRENCY_CODES, entityTags, modelPrices, models, providers } from "../db/schema";
+import { API_TYPES, BILLING_MODES, BILLING_UNITS, CURRENCY_CODES, entityTags, modelPrices, models, providers } from "../db/schema";
 import type { ActionState } from "../types";
 import { parseForm, refresh, setEntityTags, toActionError } from "./shared";
 
@@ -69,6 +69,7 @@ const modelSchema = z.object({
   priority: z.coerce.number({ message: "优先级必须是整数" }).int("优先级必须是整数").min(-1000).max(1000),
   weight: z.coerce.number({ message: "权重必须是整数" }).int("权重必须是整数").min(0, "权重不能为负").max(10000),
   billingMode: z.enum(BILLING_MODES).default("token"),
+  billingUnit: z.enum(BILLING_UNITS).default("token"),
   currency: z
     .union([z.enum(CURRENCY_CODES), z.literal("")])
     .optional()

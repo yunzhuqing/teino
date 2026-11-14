@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ALL_PERIOD, BREAKDOWN_LABELS, computeCost, estimateCredits, resolveMultiplier, selectPeriod, selectTier, settle, toBase, type PriceTier } from "./pricing";
+import { ALL_PERIOD, BREAKDOWN_LABELS, computeCost, estimateCredits, resolveMultiplier, selectImageTier, selectPeriod, selectTier, settle, toBase, type PriceTier } from "./pricing";
 import { applyFactors, applyMultiplier, parseCredit, parseMultiplier } from "./money";
 
 /** 复刻用户给的样例：gpt-6.1-sol 两档价格 */
@@ -247,6 +247,80 @@ test("computeCost 在 overflow 模式下按最贵档兜底并标记 overflowed",
   assert.equal(r.amountOriginal, "4.00000000");
 });
 
+test("selectImageTier 只按时段取档，忽略上下文区间", () => {
+  const tiers = [
+    tier({ id: "peak", period: "peak", contextMin: 0, contextMax: 100 }),
+    tier({ id: "fallback", period: ALL_PERIOD, contextMin: 500_000, contextMax: null }),
+  ];
+  assert.equal(selectImageTier(tiers, "peak")?.id, "peak");
+  assert.equal(selectImageTier(tiers, "off-peak")?.id, "fallback");
+  // 没有任何价格档时返回 null，不能凭空按 0 计费
+  assert.equal(selectImageTier([], ALL_PERIOD), null);
+});
+
+test("computeCost 按张计费：张数 × 每张输出单价", () => {
+  const imageTiers = [tier({ id: "img", outputPrice: "0.04", inputPrice: "999" })];
+  const r = computeCost({
+    tiers: imageTiers,
+    billingUnit: "image",
+    imageCount: 3,
+    contextTokens: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    priorityMultipliers: {},
+    period: ALL_PERIOD,
+  })!;
+  assert.equal(r.amountOriginal, "0.12000000");
+  // 图片计费只产生一个 image 维度，输入/缓存单价不参与
+  assert.deepEqual(
+    r.breakdown.map((b) => b.kind),
+    ["image"],
+  );
+  assert.equal(r.breakdown[0].tokens, 3);
+  assert.equal(r.breakdown[0].unitPrice, "0.04");
+});
+
+test("computeCost 按张计费同样套用倍率与折扣", () => {
+  const imageTiers = [tier({ id: "img", outputPrice: "0.04" })];
+  const r = computeCost({
+    tiers: imageTiers,
+    billingUnit: "image",
+    imageCount: 2,
+    contextTokens: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    priorityTier: "priority",
+    priorityMultipliers: { priority: 2 },
+    discount: "0.5",
+    period: ALL_PERIOD,
+  })!;
+  // $0.08 × 2 × 0.5 = $0.08
+  assert.equal(r.amountOriginal, "0.08000000");
+});
+
+test("estimateCredits 按张计费并支持积分模式", () => {
+  const imageTiers = [tier({ id: "img", outputPrice: "5" })];
+  const credits = estimateCredits({
+    tiers: imageTiers,
+    billingMode: "credit",
+    billingUnit: "image",
+    imageCount: 2,
+    currency: null,
+    priorityMultipliers: {},
+    priorityTier: null,
+    period: ALL_PERIOD,
+    inputTokens: 0,
+    outputTokens: 0,
+    currencies: CURRENCIES,
+  })!;
+  // 5 积分/张 × 2 张
+  assert.equal(credits, parseCredit("10"));
+});
+
 test("computeCost 正常命中档位时 overflowed 为 false", () => {
   const r = computeCost(
     {
@@ -406,7 +480,7 @@ test("estimateCredits 在零用量时返回 0，不等于无法计价", () => {
 
 test("快照的四个维度都有中文标签，日志明细靠它渲染", () => {
   // 将来新增计费维度却忘了加标签时，明细表会露出英文 key，这条用例提前拦住
-  for (const kind of ["input", "output", "cacheWrite", "cacheRead"] as const) {
+  for (const kind of ["input", "output", "cacheWrite", "cacheRead", "image"] as const) {
     assert.ok(BREAKDOWN_LABELS[kind], `缺少 ${kind} 的中文标签`);
   }
 });

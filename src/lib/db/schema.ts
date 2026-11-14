@@ -14,7 +14,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-export const API_TYPES = ["openai_chat", "openai_responses", "anthropic_messages"] as const;
+export const API_TYPES = ["openai_chat", "openai_responses", "anthropic_messages", "openai_images"] as const;
 export type ApiType = (typeof API_TYPES)[number];
 
 export const TAG_ENTITY_TYPES = ["provider", "model", "user", "api_key"] as const;
@@ -23,6 +23,10 @@ export type TagEntityType = (typeof TAG_ENTITY_TYPES)[number];
 /** token：价格字段是真实货币金额；credit：价格字段是虚拟积分 */
 export const BILLING_MODES = ["token", "credit"] as const;
 export type BillingMode = (typeof BILLING_MODES)[number];
+
+/** 计价单位：token 按每百万 token，image 按每张图片。与 billingMode（真实货币 / 积分）正交 */
+export const BILLING_UNITS = ["token", "image"] as const;
+export type BillingUnit = (typeof BILLING_UNITS)[number];
 
 export const CURRENCY_CODES = ["USD", "CNY"] as const;
 export type CurrencyCode = (typeof CURRENCY_CODES)[number];
@@ -36,6 +40,7 @@ export const FALLBACK_PERIOD = "all";
 export const apiTypeEnum = pgEnum("api_type", API_TYPES);
 export const tagEntityTypeEnum = pgEnum("tag_entity_type", TAG_ENTITY_TYPES);
 export const billingModeEnum = pgEnum("billing_mode", BILLING_MODES);
+export const billingUnitEnum = pgEnum("billing_unit", BILLING_UNITS);
 export const currencyCodeEnum = pgEnum("currency_code", CURRENCY_CODES);
 export const ledgerEntryTypeEnum = pgEnum("ledger_entry_type", LEDGER_ENTRY_TYPES);
 
@@ -127,6 +132,8 @@ export const models = pgTable(
     weight: integer("weight").notNull().default(100),
     /** 计费模式：token 按真实货币、credit 按虚拟积分。注意与上面的 priority 无关 */
     billingMode: billingModeEnum("billing_mode").notNull().default("token"),
+    /** 计价单位：token 按每百万 token；image 按每张图片（图片接口使用） */
+    billingUnit: billingUnitEnum("billing_unit").notNull().default("token"),
     /** token 模式的结算币种；credit 模式为空 */
     currency: currencyCodeEnum("currency"),
     /** 请求优先级档位 -> 倍率，如 {"standard":1,"priority":2,"batch":0.5}；未声明的档位按 1 计 */
@@ -243,6 +250,8 @@ export const requestLogs = pgTable(
     cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
     /** 写入缓存的输入 token（单独计价，不计入 input_tokens） */
     cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    /** 图片接口实际返回的图片张数；按张计费时作为计费数量 */
+    imageCount: integer("image_count").notNull().default(0),
     /** 按模型原币计算的费用 */
     costOriginal: numeric("cost_original", { precision: AMOUNT_PRECISION, scale: AMOUNT_SCALE }).notNull().default("0"),
     /** cost_original 的币种；credit 模式为空 */

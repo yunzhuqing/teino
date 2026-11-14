@@ -5,10 +5,12 @@ AI 网关，基于 Next.js 16 (App Router) + TypeScript + Drizzle ORM + Neon Pos
 - **供应商**：Base URL、加密存储的 API Key、支持的 API 类型（OpenAI Chat Completions / OpenAI Responses / Anthropic Messages）、附加请求头
 - **模型**：挂在供应商下，带对外模型名、上游模型名映射、**上游协议**、**优先级**和**流量权重**
 - **协议转换**：请求协议与模型的上游协议不同时，经中间格式自动互转（含流式与工具调用）
+- **图片生成 / 编辑**：兼容 OpenAI Images 协议（`/v1/images/generations`、`/v1/images/edits`），支持生成与 multipart 编辑；管理端与控制台内置可视化工作台
 - **用户 / API Key**：Key 以 SHA-256 哈希鉴权，完整密钥加密保存以支持列表复制；历史 Key 无法还原；支持启用/停用与过期时间
 - **标签**：可以打在供应商、模型、用户、API Key 上，用于路由
 - **路由**：先按标签过滤，再按优先级分层，层内按权重加权随机，失败时自动故障转移
-- **日志**：记录状态码、尝试次数、延迟、token 用量（支持流式）
+- **计费**：模型可选真实货币或积分，并可选择按 token 或按张（图片）计价；余额预检、成功请求结算、积分流水与价格快照
+- **日志**：记录状态码、尝试次数、延迟、token 用量（支持流式）与图片张数
 - **用户控制台**（`/console`）：管理员给用户设置邮箱 + 登录密码后，用户可自助创建 / 停用 / 删除自己的 Key，查看可用模型与价格、按 Key 与模型统计的费用和 token，以及按 Key / 模型 / 日期筛选的请求明细
 - **界面**：深色玻璃磨砂风格（backdrop-blur + 动态光斑背景）
 
@@ -62,15 +64,38 @@ npm run db:migrate           # 或 npm run db:push
 npm run dev
 ```
 
-## 部署到 Vercel
+## 部署到 Cloudflare Workers
 
-1. 导入仓库到 Vercel，在 Storage 中添加 **Neon** 集成（会自动注入 `DATABASE_URL`）
-2. 配置环境变量 `ADMIN_PASSWORD`、`ADMIN_LOGIN_PATH`（管理员登录入口，如 `/ops-$(openssl rand -hex 6)`）、`GATEWAY_SECRET`（`openssl rand -base64 32`）
-3. 数据库迁移会在每次部署时自动执行（`vercel-build` 脚本先运行 `scripts/migrate.mjs` 再 `next build`，已执行的迁移会跳过）。也可以手动执行：`vercel env pull .env.local && npm run db:migrate`
-   - 如果在 Vercel 项目设置里覆盖过 Build Command，请改回默认值或改成 `npm run vercel-build`
-4. 网关路由设置了 `maxDuration = 300`，用于长时间的流式响应（需要 Fluid Compute，新项目默认开启）
+使用 `@opennextjs/cloudflare` 把 Next.js 直接部署到 Workers（不是 Pages / next-on-pages）。配置见 `wrangler.jsonc` 与 `open-next.config.ts`。
+
+```bash
+npx wrangler login
+
+# 生产变量：用 secret 提供，不要放进 .env* 文件
+npx wrangler secret put DATABASE_URL
+npx wrangler secret put ADMIN_PASSWORD
+npx wrangler secret put ADMIN_LOGIN_PATH
+npx wrangler secret put GATEWAY_SECRET
+# 可选：BILLING_ENABLED / GATEWAY_MAX_ATTEMPTS / GATEWAY_UPSTREAM_TIMEOUT_MS / GATEWAY_DEFAULT_MAX_TOKENS
+
+# 先执行数据库迁移（需要 DATABASE_URL）
+DATABASE_URL="postgresql://..." npm run db:migrate:run
+
+# 本地预览 / 正式部署
+npm run preview:cf
+npm run deploy:cf
+```
+
+- `npm run deploy:cf` 会先检查项目根目录是否还有 `.env*` 文件。OpenNext 会把它们的内容编译进 Worker 包，留下 `DATABASE_URL`、`GATEWAY_SECRET` 等生产密钥会随部署产物泄漏，因此脚本会直接拒绝。部署脚本还带了 `--keep-vars`，避免部署时清空面板/secret 里配置的变量。
+- 本应用全部是动态 SSR，没有 ISR/SSG 数据缓存，`open-next.config.ts` 使用默认 dummy cache 即可。以后要启用 ISR 或持久化 `revalidateTag`，再按 [Cloudflare caching](https://opennext.js.org/cloudflare/caching) 配置 R2 + D1/DO。
+- `src/proxy.ts` 在 Next 16 是 Node middleware，OpenNext 对它的支持目前是实验性的；构建时会打印 warning，但登录拦截与角色分流可正常工作。
+- Workers 免费版 CPU 时间为 10ms；`scrypt` 密码校验与图片大请求建议使用 Workers Paid。当前 Worker gzip 约 1.8 MB，在免费版包体积限制内。
+- `wrangler.jsonc` 里的 `global_fetch_strictly_public` 会禁止访问内网/本地上游；如果供应商位于私有网络，请移除该 flag。
+- 用 Workers Builds 从 Git 部署时：Build command 填 `npm run build:cf`，Deploy command 填 `npx opennextjs-cloudflare deploy -- --keep-vars`；运行时变量放在 Cloudflare 面板的 Runtime variables/secrets 中。
 
 > ⚠️ `GATEWAY_SECRET` 同时用于会话签名和供应商密钥加密。修改后已保存的供应商密钥无法解密，需要重新填写。
+
+> Vercel 部署脚本 `vercel-build` 仍保留，但当前项目的默认部署目标是 Cloudflare。
 
 ## 接入
 
@@ -79,13 +104,15 @@ npm run dev
 | POST | `/v1/chat/completions` | OpenAI Chat Completions |
 | POST | `/v1/responses` | OpenAI Responses |
 | POST | `/v1/messages` | Anthropic Messages |
+| POST | `/v1/images/generations` | OpenAI Images · 图片生成（JSON） |
+| POST | `/v1/images/edits` | OpenAI Images · 图片编辑（multipart/form-data） |
 | GET | `/v1/models` | 模型列表 |
 
 鉴权：`Authorization: Bearer sk-tn-...` 或 `x-api-key: sk-tn-...`。
 
 ```ts
-const openai = new OpenAI({ baseURL: "https://<your-app>.vercel.app/v1", apiKey: "sk-tn-..." });
-const anthropic = new Anthropic({ baseURL: "https://<your-app>.vercel.app", apiKey: "sk-tn-..." });
+const openai = new OpenAI({ baseURL: "https://<worker>.<subdomain>.workers.dev/v1", apiKey: "sk-tn-..." });
+const anthropic = new Anthropic({ baseURL: "https://<worker>.<subdomain>.workers.dev", apiKey: "sk-tn-..." });
 ```
 
 ## 目录结构
@@ -100,6 +127,8 @@ src/
   lib/db/schema.ts            Drizzle 表结构
   lib/gateway/routing.ts      路由算法（纯函数，含单元测试）
   lib/gateway/handler.ts      请求转发、故障转移、流式透传、日志
+  lib/gateway/images.ts       图片生成 / 编辑转发（JSON 与 multipart）、图片计费
+  lib/playground.ts           内置图片页的数据读取与调用 Key 解析
   lib/gateway/upstream.ts     协议适配：URL、请求头、usage 解析、错误格式
   lib/gateway/ir.ts           协议转换中间格式（IR）
   lib/gateway/protocol/*      三种协议 ⇄ IR 的编解码器（含 SSE）

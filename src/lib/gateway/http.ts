@@ -2,7 +2,7 @@ import "server-only";
 import { decrypt } from "../crypto";
 import type { ApiType } from "../db/schema";
 import type { CandidateWithSecret } from "./repository";
-import { buildUpstreamHeaders, buildUpstreamUrl, errorBody } from "./upstream";
+import { buildUpstreamHeaders, buildUpstreamUrl, errorBody, type ImageOperation } from "./upstream";
 
 const UPSTREAM_TIMEOUT_MS = Math.max(1000, Number(process.env.GATEWAY_UPSTREAM_TIMEOUT_MS) || 60_000);
 const RESPONSE_HEADERS = ["content-type", "cache-control", "x-request-id", "request-id", "openai-processing-ms"];
@@ -46,16 +46,19 @@ export async function callUpstream(
   req: Request,
   upstreamApiType: ApiType,
   target: CandidateWithSecret,
-  body: Record<string, unknown>,
+  body: BodyInit,
+  options: { operation?: ImageOperation; contentType?: string | null } = {},
 ): Promise<Response> {
   const apiKey = decrypt(target.provider.apiKeyEncrypted);
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(new Error("等待上游响应超时")), UPSTREAM_TIMEOUT_MS);
   try {
-    return await fetch(buildUpstreamUrl(target.provider.baseUrl, upstreamApiType), {
+    // FormData 的 content-type 必须由 fetch 生成（含 boundary）；其余请求默认 JSON
+    const contentType = options.contentType === undefined ? "application/json" : options.contentType;
+    return await fetch(buildUpstreamUrl(target.provider.baseUrl, upstreamApiType, options.operation), {
       method: "POST",
-      headers: buildUpstreamHeaders(upstreamApiType, apiKey, req.headers, target.provider.extraHeaders),
-      body: JSON.stringify(body),
+      headers: buildUpstreamHeaders(upstreamApiType, apiKey, req.headers, target.provider.extraHeaders, contentType),
+      body,
       signal: AbortSignal.any([req.signal, timeout.signal]),
     });
   } finally {

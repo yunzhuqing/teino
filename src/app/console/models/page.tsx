@@ -14,7 +14,7 @@ export default async function MyModelsPage() {
       <div className="mb-6 flex flex-wrap items-center gap-3 text-xs text-zinc-600">
         <span className="inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1.5 ring-1 ring-zinc-900/8"><Boxes className="size-3.5" />{models.length} 个可用模型</span>
         <span className="inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1.5 ring-1 ring-zinc-900/8"><Server className="size-3.5" />{supplierCount} 个供应商</span>
-        <span>价格 / 百万 token · 已包含折扣</span>
+        <span>价格 / 百万 token（图片模型按张）· 已包含折扣</span>
       </div>
       {models.length === 0 ? (
         <section className="glass"><EmptyState icon={<Boxes className="size-5" />} title="暂无可用模型" hint="请联系管理员开通模型访问权限。" /></section>
@@ -28,9 +28,15 @@ export default async function MyModelsPage() {
               </div>
               <h2 className="break-all font-mono text-base font-semibold text-zinc-900">{m.name}</h2>
               <div className="mt-3 flex flex-wrap gap-1.5">{m.apiTypes.map((t) => <Pill key={t}>{API_TYPE_LABELS[t]}</Pill>)}{m.tiered ? <Pill><Layers className="mr-1 size-3" />阶梯定价</Pill> : null}</div>
-              <div className="my-5 grid grid-cols-2 gap-4 rounded-xl bg-white/60 p-3 ring-1 ring-zinc-900/5">
-                <div><p className="mb-1 text-xs text-zinc-500">输入 / 百万 token</p><div className="text-sm font-semibold tabular-nums"><PriceRange prices={m.prices} dimension="input" /></div></div>
-                <div><p className="mb-1 text-xs text-zinc-500">输出 / 百万 token</p><div className="text-sm font-semibold tabular-nums"><PriceRange prices={m.prices} dimension="output" /></div></div>
+              <div className={`my-5 grid gap-4 rounded-xl bg-white/60 p-3 ring-1 ring-zinc-900/5 ${m.suppliers.every((s) => s.billingUnit === "image") ? "grid-cols-1" : "grid-cols-2"}`}>
+                {m.suppliers.every((s) => s.billingUnit === "image") ? (
+                  <div><p className="mb-1 text-xs text-zinc-500">每张图片</p><div className="text-sm font-semibold tabular-nums"><PriceRange prices={m.prices} dimension="output" /></div></div>
+                ) : (
+                  <>
+                    <div><p className="mb-1 text-xs text-zinc-500">输入 / 百万 token</p><div className="text-sm font-semibold tabular-nums"><PriceRange prices={m.prices} dimension="input" /></div></div>
+                    <div><p className="mb-1 text-xs text-zinc-500">输出 / 百万 token</p><div className="text-sm font-semibold tabular-nums"><PriceRange prices={m.prices} dimension="output" /></div></div>
+                  </>
+                )}
               </div>
               <div className="mt-auto border-t border-zinc-900/8 pt-3">
                 <p className="mb-2 text-xs text-zinc-500">{m.suppliers.length} 个供应商 · 价格与折扣</p>
