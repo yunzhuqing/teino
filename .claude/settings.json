@@ -15,7 +15,33 @@
       "Bash(ps -p 67820,67822 -o pid,stat,command)",
       "Bash(lsof -nP -iTCP:3000)",
       "Bash(node -e 'const p=require\\(\"./package.json\"\\);console.log\\(p.scripts\\)')",
-      "Bash(node /tmp/wc-test.mjs)"
+      "Bash(node /tmp/wc-test.mjs)",
+      "Bash(./node_modules/.bin/wrangler whoami *)",
+      "Bash(npm run *)",
+      "Bash(git log *)",
+      "Bash(node -e 'const p=require\\(\"./package.json\"\\);console.log\\(JSON.stringify\\(p.scripts,null,2\\)\\)')",
+      "Bash(node --input-type=module -e ' *)",
+      "Bash(python3 -c ' *)",
+      "Bash(./node_modules/.bin/wrangler secret *)",
+      "Bash(./node_modules/.bin/wrangler deployments *)",
+      "Bash(node -e ' *)",
+      "Bash(./node_modules/.bin/wrangler versions *)",
+      "Bash(curl -sS -m 25 -o /dev/null -w 'workers.dev -> %{http_code}\\\\n' https://teino-ai-gateway.horizon91754.workers.dev/login)",
+      "Bash(node /tmp/teino-provider-cleanup.mjs dry)",
+      "Bash(node /tmp/teino-provider-cleanup.mjs delete)",
+      "Bash(ls -la /opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/ | head -20)",
+      "Read(//opt/homebrew/lib/node_modules/@anthropic-ai/claude-code/**)",
+      "Bash(node --env-file=.env.local -e ' *)",
+      "Bash(~/.vscode/extensions/anthropic.claude-code-2.1.325-darwin-arm64/resources/native-binary/claude --version)",
+      "Bash(node /tmp/cc-capture.mjs)",
+      "Bash(mkdir -p /tmp/cc-capture-home)",
+      "Bash(CLAUDE_CONFIG_DIR=/tmp/cc-capture-home ANTHROPIC_BASE_URL=http://127.0.0.1:9876 ANTHROPIC_API_KEY=test timeout 60 ~/.vscode/extensions/anthropic.claude-code-2.1.325-darwin-arm64/resources/native-binary/claude -p \"hello\" --model deepseek-v4.1-flash --max-turns 1 --bare)",
+      "Bash(CLAUDE_CONFIG_DIR=/tmp/cc-capture-home ANTHROPIC_BASE_URL=http://127.0.0.1:9876 ANTHROPIC_API_KEY=test ~/.vscode/extensions/anthropic.claude-code-2.1.325-darwin-arm64/resources/native-binary/claude -p \"hello\" --model deepseek-v4.1-flash --max-turns 1 --bare)",
+      "Bash(node -e 'const p=require\\(\"./package.json\"\\); console.log\\(JSON.stringify\\(p.scripts,null,2\\)\\)')",
+      "Bash(pkill -f \"cc-capture.mjs\")"
+    ],
+    "additionalDirectories": [
+      "/tmp"
     ]
   }
 }

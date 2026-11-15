@@ -1,10 +1,10 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
-import { API_TYPES, BILLING_MODES, BILLING_UNITS, CURRENCY_CODES, entityTags, modelPrices, models, providers } from "../db/schema";
+import { API_TYPES, BILLING_MODES, BILLING_UNITS, CURRENCY_CODES, entityTags, modelPrices, models, providers, requestLogs } from "../db/schema";
 import type { ActionState } from "../types";
 import { parseForm, refresh, setEntityTags, toActionError } from "./shared";
 
@@ -205,7 +205,15 @@ export async function toggleModel(id: string, enabled: boolean): Promise<void> {
 
 export async function deleteModel(id: string): Promise<void> {
   await requireAdmin();
+  const priceIds = db.select({ id: modelPrices.id }).from(modelPrices).where(eq(modelPrices.modelId, id));
+  // 先显式清空日志引用：models → model_prices 的级联删除与 request_logs 的
+  // ON DELETE SET NULL 触发器在同一条语句里执行时，会撞上外键的瞬时校验冲突。
+  // （最终状态与级联行为一致，只是把顺序变成确定的）
   await db.batch([
+    db
+      .update(requestLogs)
+      .set({ modelId: null, priceTierId: null })
+      .where(or(eq(requestLogs.modelId, id), inArray(requestLogs.priceTierId, priceIds))),
     db.delete(entityTags).where(and(eq(entityTags.entityType, "model"), eq(entityTags.entityId, id))),
     db.delete(modelPrices).where(eq(modelPrices.modelId, id)),
     db.delete(models).where(eq(models.id, id)),

@@ -17,6 +17,19 @@ const PATHS: Record<ApiType, string> = {
 /** 图片接口的两个操作：生成与编辑 */
 export type ImageOperation = "generations" | "edits";
 
+/**
+ * 合并入口的操作判定：JSON 体是生成，带 image 文件的 multipart 表单是编辑。
+ * 返回 null 表示请求形态无法判定（multipart 里没有 image 文件）。
+ *
+ * 只用于"一个入口两用"的场景；/v1/images/generations 与 /v1/images/edits
+ * 仍各自独立并显式指定操作，不受这里影响。
+ */
+export function resolveImageOperation(isMultipart: boolean, form: FormData | null): ImageOperation | null {
+  if (!isMultipart) return "generations";
+  const image = form?.get("image");
+  return image === null || image === undefined || image === "" ? null : "edits";
+}
+
 /** baseUrl 形如 https://api.openai.com/v1 或 https://api.anthropic.com/v1 */
 export function buildUpstreamUrl(baseUrl: string, apiType: ApiType, operation?: ImageOperation): string {
   const base = baseUrl.replace(/\/+$/, "");

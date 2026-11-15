@@ -18,7 +18,6 @@ import {
   Sparkles,
   Tags,
   Users,
-  WandSparkles,
   type LucideIcon,
 } from "lucide-react";
 import { logout } from "@/lib/actions/auth";
@@ -33,10 +32,7 @@ function mediaGroups(prefix: string): NavGroup[] {
   return [
     {
       title: "图片",
-      items: [
-        { href: `${prefix}/images/generate`, label: "图片生成", icon: ImagePlus },
-        { href: `${prefix}/images/edit`, label: "图片编辑", icon: WandSparkles },
-      ],
+      items: [{ href: `${prefix}/images`, label: "图片创作", icon: ImagePlus }],
     },
     {
       title: "视频",

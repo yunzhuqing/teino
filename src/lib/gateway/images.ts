@@ -9,7 +9,7 @@ import { callUpstream, errorResponse, extractKey, parseJsonObject, pickHeaders }
 import { writeLog, type LogEntry } from "./logs";
 import { loadRoutingContext, toBillingTarget, type CandidateWithSecret } from "./repository";
 import { planRoute } from "./routing";
-import { isRetryableStatus, mergeUsage, type ImageOperation, type Usage } from "./upstream";
+import { isRetryableStatus, mergeUsage, resolveImageOperation, type ImageOperation, type Usage } from "./upstream";
 
 /** 图片接口始终使用 OpenAI Images 协议，不做跨协议转换 */
 const API_TYPE: ApiType = "openai_images";
@@ -57,10 +57,13 @@ function withUpstreamModel(form: FormData, upstreamModel: string): FormData {
  * 与文本网关共用鉴权、路由、故障转移、日志与计费，差别只在请求体：
  * 生成是 JSON，编辑是 multipart；两者都按 OpenAI Images 协议原样转发。
  * 响应原样返回（b64_json 或 url 都支持），只在旁路解析 usage 与图片张数用于计费。
+ *
+ * operation 传 "auto" 时由请求形态判定（JSON → 生成，带 image 的 multipart → 编辑），
+ * 供页面那种单一入口使用；/v1 的两个端点仍各自显式指定，语义与官方接口一致。
  */
 export async function handleImageRequest(
   req: Request,
-  operation: ImageOperation,
+  requestedOperation: ImageOperation | "auto",
   options: { apiKey?: string } = {},
 ): Promise<Response> {
   const started = Date.now();
@@ -81,6 +84,16 @@ export async function handleImageRequest(
   } else {
     body = await parseJsonObject(req);
     if (!body) return errorResponse(API_TYPE, 400, "请求体必须为 JSON 对象或 multipart/form-data");
+  }
+
+  let operation: ImageOperation;
+  if (requestedOperation === "auto") {
+    const resolved = resolveImageOperation(isMultipart, form);
+    if (!resolved) return errorResponse(API_TYPE, 400, "图片编辑需要上传 image 文件；如需生成图片请发送 JSON 请求体");
+    operation = resolved;
+  } else {
+    // 显式指定操作时原样转发：/v1 的语义与官方接口一致，不额外校验字段，避免拦下上游自定义的表单
+    operation = requestedOperation;
   }
 
   const rawModel = form ? form.get("model") : body?.model;

@@ -5,6 +5,15 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: "/v1/:path*", destination: "/api/v1/:path*" }];
   },
+  // 生成 / 编辑已合并为 /images 一个页面，旧链接永久重定向过去，避免书签失效
+  async redirects() {
+    return [
+      { source: "/images/generate", destination: "/images", permanent: true },
+      { source: "/images/edit", destination: "/images", permanent: true },
+      { source: "/console/images/generate", destination: "/console/images", permanent: true },
+      { source: "/console/images/edit", destination: "/console/images", permanent: true },
+    ];
+  },
 };
 
 export default nextConfig;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildUpstreamHeaders, buildUpstreamUrl, errorBody, isRetryableStatus, mergeUsage, tapSseUsage, type Usage } from "./upstream";
+import { buildUpstreamHeaders, buildUpstreamUrl, errorBody, isRetryableStatus, mergeUsage, resolveImageOperation, tapSseUsage, type Usage } from "./upstream";
 
 test("buildUpstreamUrl 拼接路径并去除多余斜杠", () => {
   assert.equal(buildUpstreamUrl("https://api.openai.com/v1/", "openai_chat"), "https://api.openai.com/v1/chat/completions");
@@ -8,6 +8,21 @@ test("buildUpstreamUrl 拼接路径并去除多余斜杠", () => {
   assert.equal(buildUpstreamUrl("https://api.anthropic.com/v1", "anthropic_messages"), "https://api.anthropic.com/v1/messages");
   assert.equal(buildUpstreamUrl("https://api.openai.com/v1", "openai_images", "generations"), "https://api.openai.com/v1/images/generations");
   assert.equal(buildUpstreamUrl("https://api.openai.com/v1/", "openai_images", "edits"), "https://api.openai.com/v1/images/edits");
+});
+
+test("resolveImageOperation 按请求形态判定合并入口的操作", () => {
+  // JSON 体：生成
+  assert.equal(resolveImageOperation(false, null), "generations");
+  // multipart 但没带 image：无法判定，交给调用方报错
+  assert.equal(resolveImageOperation(true, new FormData()), null);
+  // 带 image 文件：编辑
+  const form = new FormData();
+  form.set("image", new Blob(["png"], { type: "image/png" }), "a.png");
+  assert.equal(resolveImageOperation(true, form), "edits");
+  // 空字符串的 image 视作没传
+  const empty = new FormData();
+  empty.set("image", "");
+  assert.equal(resolveImageOperation(true, empty), null);
 });
 
 test("buildUpstreamHeaders 在 multipart 请求中不手写 content-type，交给 fetch 生成 boundary", () => {

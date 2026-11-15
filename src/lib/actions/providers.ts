@@ -1,11 +1,11 @@
 "use server";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { requireAdmin } from "../auth";
 import { encrypt, maskSecret } from "../crypto";
 import { db } from "../db";
-import { API_TYPES, entityTags, models, providers } from "../db/schema";
+import { API_TYPES, entityTags, modelPrices, models, providers, requestLogs } from "../db/schema";
 import type { ActionState } from "../types";
 import { parseForm, refresh, setEntityTags, toActionError } from "./shared";
 
@@ -87,8 +87,16 @@ export async function toggleProvider(id: string, enabled: boolean): Promise<void
 export async function deleteProvider(id: string): Promise<void> {
   await requireAdmin();
   const modelIds = db.select({ id: models.id }).from(models).where(eq(models.providerId, id));
-  // 清理供应商及其模型的标签关联（entity_tags 为多态关联，无外键），模型通过外键级联删除
+  const priceIds = db.select({ id: modelPrices.id }).from(modelPrices).where(inArray(modelPrices.modelId, modelIds));
+  // 先显式清空日志引用：providers → models → model_prices 的多级级联删除与
+  // request_logs 的 ON DELETE SET NULL 触发器在同一条语句里执行时，会撞上外键的
+  // 瞬时校验冲突（真实表现为删除失败）。最终状态与级联行为一致，只是顺序确定。
   await db.batch([
+    db
+      .update(requestLogs)
+      .set({ providerId: null, modelId: null, priceTierId: null })
+      .where(or(eq(requestLogs.providerId, id), inArray(requestLogs.modelId, modelIds), inArray(requestLogs.priceTierId, priceIds))),
+    // 清理供应商及其模型的标签关联（entity_tags 为多态关联，无外键），模型通过外键级联删除
     db.delete(entityTags).where(and(eq(entityTags.entityType, "model"), inArray(entityTags.entityId, modelIds))),
     db.delete(entityTags).where(and(eq(entityTags.entityType, "provider"), eq(entityTags.entityId, id))),
     db.delete(providers).where(eq(providers.id, id)),

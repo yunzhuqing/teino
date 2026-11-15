@@ -1,11 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { AlertCircle, Download, ExternalLink, ImagePlus, Images, KeyRound, Loader2, Sparkles, WandSparkles } from "lucide-react";
+import { useRef, useState, type FormEvent } from "react";
+import { AlertCircle, Download, ExternalLink, ImagePlus, Images, KeyRound, Loader2, Sparkles, WandSparkles, X } from "lucide-react";
 import { EmptyState, PageHeader } from "@/components/ui";
 import type { PlaygroundKey } from "@/lib/playground";
-
-type Mode = "generate" | "edit";
 
 interface ResultImage {
   b64_json?: string;
@@ -48,13 +46,14 @@ function decodeProvider(value: string | null): string | null {
 }
 
 /**
- * 图片生成 / 编辑工作台。
+ * 图片工作台：生成与编辑共用同一个表单和一个端点。
  *
- * 请求发给 /api/playground/images/*，由服务端按会话选出的 Key 调用网关：
- * 完整 Key 不出现在浏览器里，路由、日志和计费与外部客户端完全一致。
+ * 判定规则只有一条——不附原图就是生成（JSON 请求体），附了原图就是编辑（multipart）。
+ * 两种形态都发往 /api/playground/images，由网关按请求形态选择上游的 /images/generations
+ * 或 /images/edits，页面不需要在"生成 / 编辑"之间切换。完整 Key 不出现在浏览器里，
+ * 路由、日志和计费与外部客户端完全一致。
  */
-export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: string[]; keys: PlaygroundKey[] }) {
-  const isEdit = mode === "edit";
+export function ImagePlayground({ models, keys }: { models: string[]; keys: PlaygroundKey[] }) {
   const [model, setModel] = useState(models[0] ?? "");
   const [keyId, setKeyId] = useState(keys[0]?.id ?? "");
   const [prompt, setPrompt] = useState("");
@@ -67,15 +66,16 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [results, setResults] = useState<ResultImage[]>([]);
-  const [meta, setMeta] = useState<{ provider: string | null; elapsed: number } | null>(null);
+  const [meta, setMeta] = useState<{ provider: string | null; elapsed: number; operation: "generations" | "edits" } | null>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const maskInput = useRef<HTMLInputElement>(null);
 
-  const title = isEdit ? "图片编辑" : "图片生成";
-  const description = isEdit ? "上传图片，用文字描述想要的修改" : "输入文字描述，由模型生成图片";
+  const editing = imageFile !== null;
 
   if (models.length === 0) {
     return (
       <>
-        <PageHeader title={title} description={description} />
+        <PageHeader title="图片创作" description="用文字生成图片，或上传原图后按描述修改" />
         <section className="glass">
           <EmptyState
             icon={<ImagePlus className="size-5" />}
@@ -90,7 +90,7 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
   if (keys.length === 0) {
     return (
       <>
-        <PageHeader title={title} description={description} />
+        <PageHeader title="图片创作" description="用文字生成图片，或上传原图后按描述修改" />
         <section className="glass">
           <EmptyState
             icon={<KeyRound className="size-5" />}
@@ -100,6 +100,13 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
         </section>
       </>
     );
+  }
+
+  function clearImage() {
+    setImageFile(null);
+    setMaskFile(null);
+    if (imageInput.current) imageInput.current.value = "";
+    if (maskInput.current) maskInput.current.value = "";
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -112,15 +119,11 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
 
     const started = performance.now();
     try {
-      const endpoint = isEdit ? "/api/playground/images/edits" : "/api/playground/images/generations";
+      const endpoint = `/api/playground/images?keyId=${encodeURIComponent(keyId)}`;
       let init: RequestInit;
 
-      if (isEdit) {
-        if (!imageFile) {
-          setError("请选择要编辑的图片");
-          setPending(false);
-          return;
-        }
+      if (imageFile) {
+        // 附了原图就是编辑：multipart 由浏览器补齐 boundary
         const form = new FormData();
         form.set("model", model);
         form.set("prompt", prompt);
@@ -139,7 +142,7 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
         init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
       }
 
-      const res = await fetch(`${endpoint}?keyId=${encodeURIComponent(keyId)}`, init);
+      const res = await fetch(endpoint, init);
       const text = await res.text();
       let parsed: (ImageErrorResponse & { data?: ResultImage[] }) | null = null;
       try {
@@ -155,7 +158,11 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
 
       const images = Array.isArray(parsed?.data) ? parsed.data.filter((d) => d.b64_json || d.url) : [];
       setResults(images);
-      setMeta({ provider: decodeProvider(res.headers.get("x-gateway-provider")), elapsed: Math.round(performance.now() - started) });
+      setMeta({
+        provider: decodeProvider(res.headers.get("x-gateway-provider")),
+        elapsed: Math.round(performance.now() - started),
+        operation: imageFile ? "edits" : "generations",
+      });
       if (images.length === 0) setError("上游没有返回图片数据，请检查模型与请求参数。");
     } catch (err) {
       setError(err instanceof Error ? err.message : "请求失败，请稍后重试");
@@ -166,7 +173,7 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
 
   return (
     <>
-      <PageHeader title={title} description={description} />
+      <PageHeader title="图片创作" description="直接输入描述即可生成；上传原图后，同样的表单会切换为按描述编辑" />
       <div className="grid gap-5 xl:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
         <section className="glass h-fit p-5">
           <form onSubmit={submit} className="space-y-4">
@@ -197,33 +204,51 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
               <p className="mt-1.5 text-xs text-zinc-500">图片请求会照常记入该 Key 的日志与积分余额。</p>
             </div>
 
-            {isEdit ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="label" htmlFor="ip-image">
-                    原图
-                  </label>
-                  <input
-                    id="ip-image"
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    required
-                    className="input file:mr-2 file:rounded-md file:border-0 file:bg-violet-500/10 file:px-2 file:py-1 file:text-xs file:text-violet-700"
-                    onChange={(e) => setImageFile(e.target.files?.[0] ?? null)}
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor="ip-mask">
-                    蒙版（可选）
-                  </label>
-                  <input
-                    id="ip-mask"
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    className="input file:mr-2 file:rounded-md file:border-0 file:bg-zinc-900/5 file:px-2 file:py-1 file:text-xs file:text-zinc-600"
-                    onChange={(e) => setMaskFile(e.target.files?.[0] ?? null)}
-                  />
-                </div>
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label className="label mb-0" htmlFor="ip-image">
+                  原图（可选）
+                </label>
+                <span
+                  className={`rounded-md px-1.5 py-0.5 text-[11px] ${editing ? "bg-violet-500/12 text-violet-700" : "bg-zinc-900/5 text-zinc-500"}`}
+                >
+                  {editing ? "编辑模式" : "生成模式"}
+                </span>
+              </div>
+              <input
+                ref={imageInput}
+                id="ip-image"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="input file:mr-2 file:rounded-md file:border-0 file:bg-violet-500/10 file:px-2 file:py-1 file:text-xs file:text-violet-700"
+                onChange={(e) => setImageFile(e.target.files?.[0] ?? null)}
+              />
+              <p className="mt-1.5 text-xs text-zinc-500">
+                {editing ? (
+                  <button type="button" onClick={clearImage} className="inline-flex items-center gap-1 text-violet-700 hover:underline">
+                    <X className="size-3" />
+                    移除原图，切回生成
+                  </button>
+                ) : (
+                  "不选原图时按文字生成新图片。"
+                )}
+              </p>
+            </div>
+
+            {editing ? (
+              <div>
+                <label className="label" htmlFor="ip-mask">
+                  蒙版（可选）
+                </label>
+                <input
+                  ref={maskInput}
+                  id="ip-mask"
+                  type="file"
+                  accept="image/png"
+                  className="input file:mr-2 file:rounded-md file:border-0 file:bg-zinc-900/5 file:px-2 file:py-1 file:text-xs file:text-zinc-600"
+                  onChange={(e) => setMaskFile(e.target.files?.[0] ?? null)}
+                />
+                <p className="mt-1.5 text-xs text-zinc-500">透明区域会被重绘，其余部分保持不变。</p>
               </div>
             ) : null}
 
@@ -237,7 +262,7 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
                 required
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                placeholder={isEdit ? "例如：把背景换成日落时的海边，保留人物姿态" : "例如：一只戴着宇航员头盔的橘猫，水彩风格，柔和光线"}
+                placeholder={editing ? "例如：把背景换成日落时的海边，保留人物姿态" : "例如：一只戴着宇航员头盔的橘猫，水彩风格，柔和光线"}
               />
             </div>
 
@@ -258,7 +283,15 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
                 <label className="label" htmlFor="ip-count">
                   张数
                 </label>
-                <input id="ip-count" type="number" min={1} max={10} className="input tabular-nums" value={count} onChange={(e) => setCount(Math.max(1, Math.min(10, Number(e.target.value) || 1)))} />
+                <input
+                  id="ip-count"
+                  type="number"
+                  min={1}
+                  max={10}
+                  className="input tabular-nums"
+                  value={count}
+                  onChange={(e) => setCount(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
+                />
               </div>
             </div>
 
@@ -297,12 +330,12 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
             ) : null}
 
             <button type="submit" className="btn-primary w-full" disabled={pending}>
-              {pending ? <Loader2 className="size-4 animate-spin" /> : isEdit ? <WandSparkles className="size-4" /> : <Sparkles className="size-4" />}
-              {pending ? (isEdit ? "正在编辑…" : "正在生成…") : isEdit ? "开始编辑" : "生成图片"}
+              {pending ? <Loader2 className="size-4 animate-spin" /> : editing ? <WandSparkles className="size-4" /> : <Sparkles className="size-4" />}
+              {pending ? (editing ? "正在编辑…" : "正在生成…") : editing ? "按描述编辑" : "生成图片"}
             </button>
 
             <p className="text-[11px] leading-relaxed text-zinc-500">
-              请求会经由网关转发到命中的供应商，支持故障转移与按张/token/积分计费。编辑接口使用 multipart/form-data，请勿上传超过平台请求体上限的大图。
+              请求经由网关转发到命中的供应商，支持故障转移与按张/token/积分计费。附原图时使用 multipart/form-data，请勿上传超过平台请求体上限的大图。
             </p>
           </form>
         </section>
@@ -312,6 +345,7 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
             <h2 className="text-sm font-semibold text-zinc-800">结果</h2>
             {meta ? (
               <span className="text-xs text-zinc-500">
+                <span className="mr-2">{meta.operation === "edits" ? "编辑" : "生成"}</span>
                 {meta.provider ? <span className="mr-2">供应商 {meta.provider}</span> : null}
                 {meta.elapsed} ms
               </span>
@@ -319,7 +353,11 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
           </div>
 
           {results.length === 0 ? (
-            <EmptyState icon={<Images className="size-5" />} title="还没有结果" hint={pending ? "上游正在生成，通常需要几秒到几十秒。" : "填写左侧表单后开始生成或编辑。"} />
+            <EmptyState
+              icon={<Images className="size-5" />}
+              title="还没有结果"
+              hint={pending ? "上游正在处理，通常需要几秒到几十秒。" : editing ? "填写左侧表单后按原图风格生成新版本。" : "填写左侧表单后开始生成，或上传原图改为编辑。"}
+            />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               {results.map((image, i) => {
@@ -329,7 +367,11 @@ export function ImagePlayground({ mode, models, keys }: { mode: Mode; models: st
                   <figure key={i} className="overflow-hidden rounded-xl border border-zinc-900/10 bg-white/70">
                     {/* 生成结果是 base64 或上游临时 URL，不经过 next/image 优化 */}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={src} alt={image.revised_prompt ?? `生成结果 ${i + 1}`} className="max-h-[460px] w-full bg-[repeating-conic-gradient(#f4f4f5_0%_25%,white_0%_50%)] bg-[length:16px_16px] object-contain" />
+                    <img
+                      src={src}
+                      alt={image.revised_prompt ?? `结果 ${i + 1}`}
+                      className="max-h-[460px] w-full bg-[repeating-conic-gradient(#f4f4f5_0%_25%,white_0%_50%)] bg-[length:16px_16px] object-contain"
+                    />
                     <figcaption className="flex items-start justify-between gap-2 border-t border-zinc-900/8 px-3 py-2">
                       <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-zinc-500">{image.revised_prompt ?? `结果 ${i + 1}`}</p>
                       <span className="flex shrink-0 items-center gap-1">

@@ -107,6 +107,33 @@ test("请求：Anthropic → Chat，tool_result 拆成 tool 消息并排在 user
   assert.deepEqual(out.stream_options, { include_usage: true });
 });
 
+test("请求：Anthropic 中间插入的 system / developer 轮次折叠进 system", () => {
+  const ir = parseClientRequest("anthropic_messages", {
+    model: "m",
+    max_tokens: 50,
+    system: "S",
+    messages: [
+      { role: "user", content: "q" },
+      { role: "system", content: [{ type: "text", text: "H" }] },
+      { role: "assistant", content: "a" },
+      { role: "developer", content: "D" },
+    ],
+  });
+  const out = buildUpstreamRequest("openai_chat", ir, "gpt", 4096);
+  assert.deepEqual(out.messages, [
+    { role: "system", content: "SHD" },
+    { role: "user", content: "q" },
+    { role: "assistant", content: "a" },
+  ]);
+});
+
+test("请求：Anthropic 未知 role 报错并带上实际值", () => {
+  assert.throws(
+    () => parseClientRequest("anthropic_messages", { messages: [{ role: "user", content: "q" }, { role: "tool", content: "x" }] }),
+    /messages\[1\]\.role 不合法：tool/,
+  );
+});
+
 test("请求：不支持的字段明确报错", () => {
   assert.throws(() => parseClientRequest("openai_responses", { input: "x", previous_response_id: "resp_1" }), UnsupportedFieldError);
   assert.throws(() => parseClientRequest("openai_responses", { input: "x", store: true }), /store/);

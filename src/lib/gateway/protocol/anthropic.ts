@@ -152,14 +152,25 @@ export const anthropicCodec: Codec = {
       };
     });
 
-    const messages: IrMessage[] = asArray(body.messages).map((m, i) => {
-      if (!isObj(m) || (m.role !== "user" && m.role !== "assistant")) throw new InvalidRequestError(`messages[${i}].role 不合法`);
-      return { role: m.role, content: parseBlocks(m.content, `messages[${i}]`) };
+    // 新版 Claude Code 会在对话中间插入 role=system 的指令轮次（例如 hook 输出）。
+    // IR 只区分 user / assistant，因此与 Chat / Responses 的处理保持一致：折叠进 system。
+    const system = parseBlocks(body.system ?? "", "system");
+    const messages: IrMessage[] = [];
+    asArray(body.messages).forEach((m, i) => {
+      if (!isObj(m)) throw new InvalidRequestError(`messages[${i}] 必须是对象`);
+      if (m.role === "system" || m.role === "developer") {
+        system.push(...parseBlocks(m.content, `messages[${i}]`));
+        return;
+      }
+      if (m.role !== "user" && m.role !== "assistant") {
+        throw new InvalidRequestError(`messages[${i}].role 不合法：${String(m.role)}`);
+      }
+      messages.push({ role: m.role, content: parseBlocks(m.content, `messages[${i}]`) });
     });
 
     const stop = asArray(body.stop_sequences).filter((s): s is string => typeof s === "string");
     return {
-      system: parseBlocks(body.system ?? "", "system"),
+      system,
       messages,
       tools,
       toolChoice: parseToolChoice(body.tool_choice),

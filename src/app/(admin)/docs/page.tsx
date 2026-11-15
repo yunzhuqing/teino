@@ -92,6 +92,7 @@ curl ${base}/images/edits \\
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-zinc-700">
             <li>返回体原样透传：<code className="font-mono text-violet-700">b64_json</code> 与 <code className="font-mono text-violet-700">url</code> 都支持，可在请求里用 response_format 指定。</li>
             <li>图片接口不做跨协议转换；生成、编辑分别对应上游的 <code className="font-mono">/images/generations</code> 与 <code className="font-mono">/images/edits</code>。</li>
+            <li>这里按 OpenAI 官方接口保持两个端点。内置图片页用的是合并后的单一入口，按请求形态自动选择生成或编辑，仅供页面使用，不对外开放。</li>
             <li>路由、标签、优先级、权重、故障转移与文本接口一致；响应头同样带 <code className="font-mono text-violet-700">x-gateway-provider</code> 与 <code className="font-mono text-violet-700">x-gateway-attempts</code>。</li>
             <li>编辑接口受平台请求体大小限制，建议直接上传图片；超大文件请先压缩或改用供应商的直传方案。</li>
           </ul>
