@@ -32,5 +32,5 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // 排除网关 API、静态资源
-  matcher: ["/((?!api|v1|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|ico)$).*)"],
+  matcher: ["/((?!api|v1beta|v1|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|ico)$).*)"],
 };

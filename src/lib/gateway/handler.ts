@@ -32,15 +32,34 @@ function readPriorityTier(req: Request, body: Record<string, unknown>): string |
   return header?.trim() || null;
 }
 
-export async function handleGatewayRequest(req: Request, apiType: TextApiType): Promise<Response> {
+export interface GatewayRequestOptions {
+  /** Gemini 等协议从 URL 路径提取 model，而非从请求体 */
+  model?: string;
+  /** Gemini 等协议通过路径 (:streamGenerateContent) 决定是否流式，而非 body.stream */
+  stream?: boolean;
+  /** 内置工作台代调时直接传入解密后的 Key */
+  apiKey?: string;
+  /** Gemini streamGenerateContent 透传时保留客户端的 alt 参数（如 "sse"）；传 null 表示不附带 alt */
+  geminiAlt?: string | null;
+}
+
+/** 读取 Gemini 生图请求的预期张数（用于按张计费模型的预检与兜底） */
+function readGeminiRequestedImages(body: Record<string, unknown>): number {
+  const cfg = (body.generationConfig ?? body.generation_config) as Record<string, unknown> | undefined;
+  const n = cfg && typeof cfg === "object" ? Number(cfg.candidateCount ?? cfg.candidate_count) : NaN;
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 8) : 1;
+}
+
+export async function handleGatewayRequest(req: Request, apiType: TextApiType, options: GatewayRequestOptions = {}): Promise<Response> {
   const started = Date.now();
-  const key = extractKey(req);
-  if (!key) return errorResponse(apiType, 401, "缺少 API Key（Authorization: Bearer 或 x-api-key）");
+  const key = options.apiKey ?? extractKey(req);
+  if (!key) return errorResponse(apiType, 401, "缺少 API Key（Authorization: Bearer、x-api-key、x-goog-api-key 或 ?key=）");
 
   const body = await parseJsonObject(req);
   if (!body) return errorResponse(apiType, 400, "请求体必须为 JSON 对象");
-  const model = typeof body.model === "string" ? body.model : "";
+  const model = options.model ?? (typeof body.model === "string" ? body.model : "");
   if (!model) return errorResponse(apiType, 400, "缺少 model 字段");
+  const isStream = options.stream ?? body.stream === true;
 
   const requiredTagNames = (req.headers.get(TAG_HEADER) ?? "")
     .split(",")
@@ -62,7 +81,7 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType): 
     apiType,
     upstreamApiType: null,
     model,
-    stream: body.stream === true,
+    stream: isStream,
     status: 0,
     attempts: 0,
     latencyMs: 0,
@@ -72,7 +91,21 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType): 
   let chargedTarget: CandidateWithSecret | null = null;
 
   const finish = async (status: number, usage: Usage = {}) => {
-    const requestLogId = await writeLog({ ...log, ...usage, status, latencyMs: Date.now() - started, error: errors.join("\n") || undefined });
+    const actualImages = usage.imageCount ?? 0;
+    const billedImages =
+      chargedTarget && chargedTarget.billingUnit === "image"
+        ? actualImages > 0
+          ? actualImages
+          : readGeminiRequestedImages(body)
+        : actualImages;
+    const requestLogId = await writeLog({
+      ...log,
+      ...usage,
+      imageCount: billedImages,
+      status,
+      latencyMs: Date.now() - started,
+      error: errors.join("\n") || undefined,
+    });
     // 只有成功转发到某个上游的请求才计费：4xx/5xx 没有被服务，不应扣费
     if (!chargedTarget || status >= 400) return;
     await settleRequest({
@@ -84,7 +117,7 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType): 
       outputTokens: usage.outputTokens ?? 0,
       cacheReadTokens: usage.cacheReadTokens ?? 0,
       cacheWriteTokens: usage.cacheWriteTokens ?? 0,
-      imageCount: 0,
+      imageCount: billedImages,
       priorityTier,
       periods,
       currencies,
@@ -97,6 +130,7 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType): 
   if (plan.some((t) => upstreamApiType(t, apiType) !== apiType)) {
     try {
       ir = parseClientRequest(apiType, body);
+      if (options.stream !== undefined) ir = { ...ir, stream: isStream };
     } catch (err) {
       requestError = errMsg(err);
       plan = plan.filter((t) => upstreamApiType(t, apiType) === apiType);
@@ -119,7 +153,7 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType): 
       target: toBillingTarget(target),
       inputTokens: estimateInputTokens(body),
       outputTokens: estimateOutputTokens(body, target.defaultMaxTokens ?? DEFAULT_MAX_TOKENS),
-      imageCount: 0,
+      imageCount: target.billingUnit === "image" ? readGeminiRequestedImages(body) : 0,
       priorityTier,
       period,
       currencies,
@@ -153,7 +187,8 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType): 
         continue;
       }
     } else {
-      upstreamBody = { ...body, model: target.upstreamModel };
+      // Gemini 的模型名在 URL 路径里，不能注入到 JSON body，否则上游会报 Unknown name "model"
+      upstreamBody = upstream === "gemini_generate_content" ? body : { ...body, model: target.upstreamModel };
     }
 
     log.attempts++;
@@ -163,7 +198,11 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType): 
 
     let res: Response;
     try {
-      res = await callUpstream(req, upstream, target, JSON.stringify(upstreamBody));
+      res = await callUpstream(req, upstream, target, JSON.stringify(upstreamBody), {
+        model: target.upstreamModel,
+        stream: converting ? ir!.stream : isStream,
+        alt: converting ? (ir!.stream ? "sse" : null) : options.geminiAlt,
+      });
     } catch (err) {
       errors.push(`${target.provider.name}: ${errMsg(err)}`);
       if (req.signal.aborted) break;

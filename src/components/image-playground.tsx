@@ -3,12 +3,18 @@
 import { useRef, useState, type FormEvent } from "react";
 import { AlertCircle, Download, ExternalLink, ImagePlus, Images, KeyRound, Loader2, Sparkles, WandSparkles, X } from "lucide-react";
 import { EmptyState, PageHeader } from "@/components/ui";
-import type { PlaygroundKey } from "@/lib/playground";
+import type { ImagePlaygroundModel, PlaygroundKey } from "@/lib/playground";
 
 interface ResultImage {
   b64_json?: string;
+  mimeType?: string;
   url?: string;
   revised_prompt?: string;
+}
+
+interface GroundingSource {
+  title: string;
+  uri: string;
 }
 
 interface ImageErrorResponse {
@@ -30,10 +36,30 @@ const FORMATS = [
   { value: "b64_json", label: "b64_json（内嵌返回）" },
   { value: "url", label: "url（临时链接）" },
 ];
+const GEMINI_ASPECT_RATIOS = ["", "1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2", "4:5", "5:4", "21:9"];
+const GEMINI_IMAGE_SIZES = [
+  { value: "", label: "默认（由模型决定）" },
+  { value: "1K", label: "1K" },
+  { value: "2K", label: "2K" },
+  { value: "4K", label: "4K" },
+];
 
 function dataUri(image: ResultImage): string | null {
-  if (image.b64_json) return `data:image/png;base64,${image.b64_json}`;
+  if (image.b64_json) return `data:${image.mimeType || "image/png"};base64,${image.b64_json}`;
   return image.url ?? null;
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : "";
+      const idx = result.indexOf(",");
+      resolve(idx >= 0 ? result.slice(idx + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("读取图片失败"));
+    reader.readAsDataURL(file);
+  });
 }
 
 function decodeProvider(value: string | null): string | null {
@@ -53,23 +79,30 @@ function decodeProvider(value: string | null): string | null {
  * 或 /images/edits，页面不需要在"生成 / 编辑"之间切换。完整 Key 不出现在浏览器里，
  * 路由、日志和计费与外部客户端完全一致。
  */
-export function ImagePlayground({ models, keys }: { models: string[]; keys: PlaygroundKey[] }) {
-  const [model, setModel] = useState(models[0] ?? "");
+export function ImagePlayground({ models, keys }: { models: ImagePlaygroundModel[]; keys: PlaygroundKey[] }) {
+  const [model, setModel] = useState(models[0]?.name ?? "");
   const [keyId, setKeyId] = useState(keys[0]?.id ?? "");
   const [prompt, setPrompt] = useState("");
   const [size, setSize] = useState("auto");
   const [quality, setQuality] = useState("");
   const [format, setFormat] = useState("");
+  const [aspectRatio, setAspectRatio] = useState("");
+  const [imageSize, setImageSize] = useState("");
+  const [useWebSearch, setUseWebSearch] = useState(false);
   const [count, setCount] = useState(1);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [maskFile, setMaskFile] = useState<File | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [results, setResults] = useState<ResultImage[]>([]);
+  const [assistantText, setAssistantText] = useState("");
+  const [sources, setSources] = useState<GroundingSource[]>([]);
   const [meta, setMeta] = useState<{ provider: string | null; elapsed: number; operation: "generations" | "edits" } | null>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const maskInput = useRef<HTMLInputElement>(null);
 
+  const activeModel = models.find((m) => m.name === model) ?? models[0];
+  const isGemini = activeModel?.protocol === "gemini_generate_content";
   const editing = imageFile !== null;
 
   if (models.length === 0) {
@@ -80,7 +113,7 @@ export function ImagePlayground({ models, keys }: { models: string[]; keys: Play
           <EmptyState
             icon={<ImagePlus className="size-5" />}
             title="还没有可用的图片模型"
-            hint="请先在「供应商与模型」中添加模型，把上游协议设为 OpenAI Images（或在供应商勾选 OpenAI Images 后让模型沿用请求协议），并确保它对该调用方可见。"
+            hint="请先在「供应商与模型」中添加模型，把上游协议设为 OpenAI Images 或 Gemini generateContent（生图模型需按张计费或模型名含 image），并确保它对该调用方可见。"
           />
         </section>
       </>
@@ -115,14 +148,36 @@ export function ImagePlayground({ models, keys }: { models: string[]; keys: Play
     setError("");
     setMeta(null);
     setResults([]);
+    setAssistantText("");
+    setSources([]);
     setPending(true);
 
     const started = performance.now();
     try {
-      const endpoint = `/api/playground/images?keyId=${encodeURIComponent(keyId)}`;
+      let endpoint = `/api/playground/images?keyId=${encodeURIComponent(keyId)}`;
       let init: RequestInit;
 
-      if (imageFile) {
+      if (isGemini) {
+        endpoint += `&protocol=gemini&model=${encodeURIComponent(model)}`;
+        const parts: Record<string, unknown>[] = [{ text: prompt }];
+        if (imageFile) {
+          const data = await fileToBase64(imageFile);
+          parts.push({ inlineData: { mimeType: imageFile.type || "image/png", data } });
+        }
+        const imageConfig: Record<string, unknown> = {};
+        if (aspectRatio) imageConfig.aspectRatio = aspectRatio;
+        if (imageSize) imageConfig.imageSize = imageSize;
+        const generationConfig: Record<string, unknown> = {
+          responseModalities: ["TEXT", "IMAGE"],
+        };
+        if (Object.keys(imageConfig).length > 0) generationConfig.imageConfig = imageConfig;
+        const body: Record<string, unknown> = {
+          contents: [{ role: "user", parts }],
+          generationConfig,
+        };
+        if (useWebSearch) body.tools = [{ googleSearch: {} }];
+        init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+      } else if (imageFile) {
         // 附了原图就是编辑：multipart 由浏览器补齐 boundary
         const form = new FormData();
         form.set("model", model);
@@ -144,9 +199,9 @@ export function ImagePlayground({ models, keys }: { models: string[]; keys: Play
 
       const res = await fetch(endpoint, init);
       const text = await res.text();
-      let parsed: (ImageErrorResponse & { data?: ResultImage[] }) | null = null;
+      let parsed: (ImageErrorResponse & { data?: ResultImage[]; candidates?: Array<{ content?: { parts?: Array<Record<string, unknown>> }; groundingMetadata?: { groundingChunks?: Array<{ web?: { title?: string; uri?: string } }> } }> }) | null = null;
       try {
-        parsed = JSON.parse(text) as ImageErrorResponse & { data?: ResultImage[] };
+        parsed = JSON.parse(text);
       } catch {
         // 上游返回了非 JSON 文本
       }
@@ -156,14 +211,36 @@ export function ImagePlayground({ models, keys }: { models: string[]; keys: Play
         return;
       }
 
-      const images = Array.isArray(parsed?.data) ? parsed.data.filter((d) => d.b64_json || d.url) : [];
+      let images: ResultImage[] = [];
+      if (isGemini) {
+        const texts: string[] = [];
+        const foundSources: GroundingSource[] = [];
+        for (const cand of parsed?.candidates ?? []) {
+          for (const p of cand.content?.parts ?? []) {
+            if (p.thought === true) continue;
+            if (typeof p.text === "string" && p.text.trim()) texts.push(p.text.trim());
+            const inline = (p.inlineData ?? p.inline_data) as { mimeType?: string; mime_type?: string; data?: string } | undefined;
+            if (inline?.data) {
+              images.push({ b64_json: inline.data, mimeType: inline.mimeType ?? inline.mime_type ?? "image/png" });
+            }
+          }
+          for (const ch of cand.groundingMetadata?.groundingChunks ?? []) {
+            if (ch.web?.uri) foundSources.push({ title: ch.web.title || ch.web.uri, uri: ch.web.uri });
+          }
+        }
+        setAssistantText(texts.join("\n\n"));
+        setSources(foundSources);
+      } else {
+        images = Array.isArray(parsed?.data) ? parsed.data.filter((d) => d.b64_json || d.url) : [];
+      }
+
       setResults(images);
       setMeta({
         provider: decodeProvider(res.headers.get("x-gateway-provider")),
         elapsed: Math.round(performance.now() - started),
         operation: imageFile ? "edits" : "generations",
       });
-      if (images.length === 0) setError("上游没有返回图片数据，请检查模型与请求参数。");
+      if (images.length === 0 && !isGemini) setError("上游没有返回图片数据，请检查模型与请求参数。");
     } catch (err) {
       setError(err instanceof Error ? err.message : "请求失败，请稍后重试");
     } finally {
@@ -183,8 +260,8 @@ export function ImagePlayground({ models, keys }: { models: string[]; keys: Play
               </label>
               <select id="ip-model" className="input font-mono" value={model} onChange={(e) => setModel(e.target.value)}>
                 {models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
+                  <option key={m.name} value={m.name}>
+                    {m.name}{m.protocol === "gemini_generate_content" ? "（Gemini）" : ""}
                   </option>
                 ))}
               </select>
@@ -235,7 +312,7 @@ export function ImagePlayground({ models, keys }: { models: string[]; keys: Play
               </p>
             </div>
 
-            {editing ? (
+            {editing && !isGemini ? (
               <div>
                 <label className="label" htmlFor="ip-mask">
                   蒙版（可选）
@@ -266,61 +343,103 @@ export function ImagePlayground({ models, keys }: { models: string[]; keys: Play
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="label" htmlFor="ip-size">
-                  尺寸
+            {isGemini ? (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="label" htmlFor="ip-aspect">
+                      宽高比
+                    </label>
+                    <select id="ip-aspect" className="input" value={aspectRatio} onChange={(e) => setAspectRatio(e.target.value)}>
+                      {GEMINI_ASPECT_RATIOS.map((r) => (
+                        <option key={r || "auto"} value={r}>
+                          {r || "默认（自动）"}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="ip-img-size">
+                      分辨率
+                    </label>
+                    <select id="ip-img-size" className="input" value={imageSize} onChange={(e) => setImageSize(e.target.value)}>
+                      {GEMINI_IMAGE_SIZES.map((s) => (
+                        <option key={s.value || "auto"} value={s.value}>
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-zinc-700">
+                  <input
+                    type="checkbox"
+                    checked={useWebSearch}
+                    onChange={(e) => setUseWebSearch(e.target.checked)}
+                    className="size-4 accent-violet-500"
+                  />
+                  启用 Google Search 联网搜索（适合实时资讯与真实事物参考）
                 </label>
-                <select id="ip-size" className="input" value={size} onChange={(e) => setSize(e.target.value)}>
-                  {SIZES.map((s) => (
-                    <option key={s} value={s}>
-                      {s === "auto" ? "auto（由上游决定）" : s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="label" htmlFor="ip-count">
-                  张数
-                </label>
-                <input
-                  id="ip-count"
-                  type="number"
-                  min={1}
-                  max={10}
-                  className="input tabular-nums"
-                  value={count}
-                  onChange={(e) => setCount(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
-                />
-              </div>
-            </div>
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="label" htmlFor="ip-size">
+                      尺寸
+                    </label>
+                    <select id="ip-size" className="input" value={size} onChange={(e) => setSize(e.target.value)}>
+                      {SIZES.map((s) => (
+                        <option key={s} value={s}>
+                          {s === "auto" ? "auto（由上游决定）" : s}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="ip-count">
+                      张数
+                    </label>
+                    <input
+                      id="ip-count"
+                      type="number"
+                      min={1}
+                      max={10}
+                      className="input tabular-nums"
+                      value={count}
+                      onChange={(e) => setCount(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
+                    />
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="label" htmlFor="ip-quality">
-                  质量
-                </label>
-                <select id="ip-quality" className="input" value={quality} onChange={(e) => setQuality(e.target.value)}>
-                  {QUALITIES.map((q) => (
-                    <option key={q.value} value={q.value}>
-                      {q.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="label" htmlFor="ip-format">
-                  返回格式
-                </label>
-                <select id="ip-format" className="input" value={format} onChange={(e) => setFormat(e.target.value)}>
-                  {FORMATS.map((f) => (
-                    <option key={f.value} value={f.value}>
-                      {f.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="label" htmlFor="ip-quality">
+                      质量
+                    </label>
+                    <select id="ip-quality" className="input" value={quality} onChange={(e) => setQuality(e.target.value)}>
+                      {QUALITIES.map((q) => (
+                        <option key={q.value} value={q.value}>
+                          {q.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="ip-format">
+                      返回格式
+                    </label>
+                    <select id="ip-format" className="input" value={format} onChange={(e) => setFormat(e.target.value)}>
+                      {FORMATS.map((f) => (
+                        <option key={f.value} value={f.value}>
+                          {f.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </>
+            )}
 
             {error ? (
               <p className="flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/8 px-3 py-2 text-xs leading-relaxed text-rose-700" role="alert">
@@ -352,7 +471,28 @@ export function ImagePlayground({ models, keys }: { models: string[]; keys: Play
             ) : null}
           </div>
 
-          {results.length === 0 ? (
+          {assistantText ? (
+            <div className="mb-4 rounded-xl border border-zinc-900/10 bg-white/70 px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap text-zinc-700">
+              {assistantText}
+            </div>
+          ) : null}
+          {sources.length > 0 ? (
+            <div className="mb-4 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+              <span>搜索来源：</span>
+              {sources.map((s, i) => (
+                <a
+                  key={`${s.uri}-${i}`}
+                  href={s.uri}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-md border border-zinc-900/10 bg-white/70 px-2 py-0.5 text-violet-700 hover:underline"
+                >
+                  {s.title}
+                </a>
+              ))}
+            </div>
+          ) : null}
+          {results.length === 0 && !assistantText ? (
             <EmptyState
               icon={<Images className="size-5" />}
               title="还没有结果"

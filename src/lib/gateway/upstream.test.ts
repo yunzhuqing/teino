@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildUpstreamHeaders, buildUpstreamUrl, errorBody, isRetryableStatus, mergeUsage, resolveImageOperation, tapSseUsage, type Usage } from "./upstream";
+import { buildUpstreamHeaders, buildUpstreamUrl, countGeminiResponseImages, errorBody, isRetryableStatus, mergeUsage, resolveImageOperation, tapSseUsage, type Usage } from "./upstream";
 
 test("buildUpstreamUrl 拼接路径并去除多余斜杠", () => {
   assert.equal(buildUpstreamUrl("https://api.openai.com/v1/", "openai_chat"), "https://api.openai.com/v1/chat/completions");
@@ -179,4 +179,71 @@ test("errorBody 与重试判定", () => {
 test("errorBody 对 402 给出可被客户端识别的错误类型", () => {
   assert.equal(JSON.parse(errorBody("anthropic_messages", 402, "积分余额不足")).error.message, "积分余额不足");
   assert.equal(JSON.parse(errorBody("openai_chat", 402, "积分余额不足")).error.code, 402);
+  assert.deepEqual(JSON.parse(errorBody("gemini_generate_content", 402, "积分余额不足")), {
+    error: { code: 402, message: "积分余额不足", status: "FAILED_PRECONDITION" },
+  });
+});
+
+test("Gemini：buildUpstreamUrl、buildUpstreamHeaders 与 errorBody", () => {
+  assert.equal(
+    buildUpstreamUrl("https://generativelanguage.googleapis.com/v1beta/", "gemini_generate_content", { model: "gemini-2.5-flash", stream: false }),
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+  );
+  assert.equal(
+    buildUpstreamUrl("https://generativelanguage.googleapis.com/v1beta", "gemini_generate_content", { model: "models/gemini-2.5-flash", stream: true }),
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+  );
+  assert.equal(
+    buildUpstreamUrl("https://generativelanguage.googleapis.com/v1beta", "gemini_generate_content", { model: "gemini-2.5-flash", stream: true, alt: null }),
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent",
+  );
+
+  const h = buildUpstreamHeaders("gemini_generate_content", "gem-key", new Headers({ authorization: "Bearer client" }), {});
+  assert.equal(h.get("x-goog-api-key"), "gem-key");
+  assert.equal(h.get("authorization"), null);
+
+  assert.equal(JSON.parse(errorBody("gemini_generate_content", 401, "bad")).error.status, "UNAUTHENTICATED");
+  assert.equal(JSON.parse(errorBody("gemini_generate_content", 429, "limit")).error.status, "RESOURCE_EXHAUSTED");
+});
+
+test("Gemini：mergeUsage 解析 usageMetadata（含缓存与思考 token）及生成图片计数", () => {
+  const u: Usage = {};
+  mergeUsage(u, {
+    candidates: [
+      {
+        content: {
+          parts: [
+            { text: "生成好了" },
+            { thought: true, inlineData: { mimeType: "image/png", data: "thought_img" } },
+            { inlineData: { mimeType: "image/png", data: "final_img_1" } },
+          ],
+        },
+      },
+    ],
+    usageMetadata: {
+      promptTokenCount: 1000,
+      cachedContentTokenCount: 400,
+      candidatesTokenCount: 80,
+      thoughtsTokenCount: 20,
+    },
+  });
+  assert.deepEqual(u, { inputTokens: 600, outputTokens: 100, cacheReadTokens: 400, imageCount: 1 });
+  assert.equal(countGeminiResponseImages({ candidates: [] }), 0);
+});
+
+test("Gemini：tapSseUsage 透传 SSE 并同时统计内嵌图片与 usageMetadata", async () => {
+  const enc = new TextEncoder();
+  const chunks = [
+    'data: {"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"abc"}}]}}]}\n\n',
+    'data: {"usageMetadata":{"promptTokenCount":50,"candidatesTokenCount":12}}\n\n',
+  ];
+  const src = new ReadableStream<Uint8Array>({
+    start(c) {
+      for (const ch of chunks) c.enqueue(enc.encode(ch));
+      c.close();
+    },
+  });
+  const { stream, done } = tapSseUsage(src);
+  assert.equal(await new Response(stream).text(), chunks.join(""));
+  assert.deepEqual(await done, { inputTokens: 50, outputTokens: 12, imageCount: 1 });
 });

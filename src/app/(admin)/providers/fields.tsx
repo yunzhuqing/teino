@@ -28,6 +28,7 @@ const API_TYPE_HINTS: Record<ApiType, string> = {
   openai_responses: "POST {base}/responses",
   anthropic_messages: "POST {base}/messages",
   openai_images: "POST {base}/images/generations、/images/edits",
+  gemini_generate_content: "POST {base}/models/{model}:generateContent",
 };
 
 interface ProviderValue {

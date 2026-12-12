@@ -5,6 +5,7 @@ export const API_TYPE_LABELS: Record<ApiType, string> = {
   openai_responses: "OpenAI Responses",
   anthropic_messages: "Anthropic Messages",
   openai_images: "OpenAI Images",
+  gemini_generate_content: "Gemini generateContent",
 };
 
 const PATHS: Record<ApiType, string> = {
@@ -12,6 +13,7 @@ const PATHS: Record<ApiType, string> = {
   openai_responses: "/responses",
   anthropic_messages: "/messages",
   openai_images: "/images/generations",
+  gemini_generate_content: "/models",
 };
 
 /** 图片接口的两个操作：生成与编辑 */
@@ -30,10 +32,31 @@ export function resolveImageOperation(isMultipart: boolean, form: FormData | nul
   return image === null || image === undefined || image === "" ? null : "edits";
 }
 
-/** baseUrl 形如 https://api.openai.com/v1 或 https://api.anthropic.com/v1 */
-export function buildUpstreamUrl(baseUrl: string, apiType: ApiType, operation?: ImageOperation): string {
+export interface UpstreamUrlOptions {
+  operation?: ImageOperation;
+  /** Gemini generateContent 的上游模型名，拼入路径 /models/{model}:generateContent */
+  model?: string;
+  /** Gemini 是否调用 :streamGenerateContent */
+  stream?: boolean;
+  /** Gemini 流式时的 alt 参数（如 "sse"）；未传时流式默认 "sse"，传 null 表示不附带 alt */
+  alt?: string | null;
+}
+
+/**
+ * baseUrl 形如 https://api.openai.com/v1、https://api.anthropic.com/v1
+ * 或 https://generativelanguage.googleapis.com/v1beta
+ */
+export function buildUpstreamUrl(baseUrl: string, apiType: ApiType, options?: ImageOperation | UpstreamUrlOptions): string {
   const base = baseUrl.replace(/\/+$/, "");
-  if (apiType === "openai_images") return `${base}/images/${operation ?? "generations"}`;
+  const opts: UpstreamUrlOptions = typeof options === "string" ? { operation: options } : (options ?? {});
+  if (apiType === "openai_images") return `${base}/images/${opts.operation ?? "generations"}`;
+  if (apiType === "gemini_generate_content") {
+    const rawModel = (opts.model ?? "").replace(/^models\//, "");
+    const modelPath = rawModel.split("/").map(encodeURIComponent).join("/");
+    const action = opts.stream ? "streamGenerateContent" : "generateContent";
+    const query = opts.stream && opts.alt !== null ? `?alt=${encodeURIComponent(opts.alt ?? "sse")}` : "";
+    return `${base}/models/${modelPath}:${action}${query}`;
+  }
   return base + PATHS[apiType];
 }
 
@@ -59,6 +82,8 @@ export function buildUpstreamHeaders(
   if (apiType === "anthropic_messages") {
     h.set("x-api-key", apiKey);
     if (!h.has("anthropic-version")) h.set("anthropic-version", "2023-06-01");
+  } else if (apiType === "gemini_generate_content") {
+    h.set("x-goog-api-key", apiKey);
   } else {
     h.set("authorization", `Bearer ${apiKey}`);
   }
@@ -72,6 +97,8 @@ export interface Usage {
   outputTokens?: number;
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
+  /** Gemini 等多模态接口单次响应产出的图片张数（仅 >0 时写入） */
+  imageCount?: number;
 }
 
 function num(v: unknown): number | undefined {
@@ -130,6 +157,55 @@ export function mergeUsage(acc: Usage, obj: unknown): void {
     const write = cacheCreation(r.cache_creation_input_tokens);
     if (write !== undefined && acc.cacheWriteTokens === undefined) acc.cacheWriteTokens = write;
   }
+
+  // Gemini usageMetadata：promptTokenCount 含 cachedContentTokenCount；thoughtsTokenCount 单独上报但按输出计费
+  const gm = o.usageMetadata ?? o.usage_metadata;
+  if (gm && typeof gm === "object") {
+    const r = gm as Record<string, unknown>;
+    const rawPrompt = num(r.promptTokenCount) ?? num(r.prompt_token_count);
+    const cached = num(r.cachedContentTokenCount) ?? num(r.cached_content_token_count);
+    if (rawPrompt !== undefined) {
+      const input = Math.max(0, rawPrompt - (cached ?? 0));
+      if (input > 0 || acc.inputTokens === undefined) acc.inputTokens = input;
+    }
+    const cand = num(r.candidatesTokenCount) ?? num(r.candidates_token_count);
+    const thoughts = num(r.thoughtsTokenCount) ?? num(r.thoughts_token_count);
+    if (cand !== undefined || thoughts !== undefined) {
+      acc.outputTokens = (cand ?? 0) + (thoughts ?? 0);
+    }
+    if (cached !== undefined && acc.cacheReadTokens === undefined) acc.cacheReadTokens = cached;
+  }
+
+  // Gemini 多模态生图：统计 candidates[*].content.parts 中非思考态的 image/* inlineData 数量
+  const images = countGeminiResponseImages(o);
+  if (images > 0) acc.imageCount = (acc.imageCount ?? 0) + images;
+}
+
+/** 统计 Gemini generateContent 响应（或单个流式块）中实际生成的图片张数，排除 thought 思考中间图 */
+export function countGeminiResponseImages(obj: unknown): number {
+  if (!obj || typeof obj !== "object") return 0;
+  const candidates = (obj as Record<string, unknown>).candidates;
+  if (!Array.isArray(candidates)) return 0;
+  let total = 0;
+  for (const c of candidates) {
+    if (!c || typeof c !== "object") continue;
+    const content = (c as Record<string, unknown>).content;
+    if (!content || typeof content !== "object") continue;
+    const parts = (content as Record<string, unknown>).parts;
+    if (!Array.isArray(parts)) continue;
+    for (const p of parts) {
+      if (!p || typeof p !== "object") continue;
+      const part = p as Record<string, unknown>;
+      if (part.thought === true) continue;
+      const inline = (part.inlineData ?? part.inline_data) as Record<string, unknown> | undefined;
+      if (!inline || typeof inline !== "object") continue;
+      const mime = typeof inline.mimeType === "string" ? inline.mimeType : typeof inline.mime_type === "string" ? inline.mime_type : "";
+      if (mime.toLowerCase().startsWith("image/") && typeof inline.data === "string" && inline.data.length > 0) {
+        total++;
+      }
+    }
+  }
+  return total;
 }
 
 /**
@@ -147,7 +223,8 @@ export function tapSseUsage(body: ReadableStream<Uint8Array>): {
   const done = new Promise<Usage>((r) => (resolve = r));
 
   const handleLine = (line: string) => {
-    if (!line.startsWith("data:") || !line.includes("usage")) return;
+    if (!line.startsWith("data:")) return;
+    if (!line.includes("usage") && !line.includes("inlineData") && !line.includes("inline_data")) return;
     try {
       mergeUsage(usage, JSON.parse(line.slice(5).trim()));
     } catch {
@@ -196,11 +273,25 @@ export function tapSseUsage(body: ReadableStream<Uint8Array>): {
   return { stream: guarded, done };
 }
 
+function geminiErrorStatus(status: number): string {
+  if (status === 400) return "INVALID_ARGUMENT";
+  if (status === 401) return "UNAUTHENTICATED";
+  if (status === 402) return "FAILED_PRECONDITION";
+  if (status === 403) return "PERMISSION_DENIED";
+  if (status === 404) return "NOT_FOUND";
+  if (status === 429) return "RESOURCE_EXHAUSTED";
+  if (status === 503) return "UNAVAILABLE";
+  return status >= 500 ? "INTERNAL" : "INVALID_ARGUMENT";
+}
+
 export function errorBody(apiType: ApiType, status: number, message: string): string {
   if (apiType === "anthropic_messages") {
     const type =
       status === 401 ? "authentication_error" : status === 404 ? "not_found_error" : status === 429 ? "rate_limit_error" : status >= 500 ? "api_error" : "invalid_request_error";
     return JSON.stringify({ type: "error", error: { type, message } });
+  }
+  if (apiType === "gemini_generate_content") {
+    return JSON.stringify({ error: { code: status, message, status: geminiErrorStatus(status) } });
   }
   const type = status === 401 ? "invalid_api_key" : status >= 500 ? "server_error" : "invalid_request_error";
   return JSON.stringify({ error: { message, type, code: status } });

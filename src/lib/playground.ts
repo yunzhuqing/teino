@@ -27,16 +27,49 @@ export interface PlaygroundKey {
   creditBalance: string;
 }
 
+export type ImagePlaygroundProtocol = "openai_images" | "gemini_generate_content";
+
+export interface ImagePlaygroundModel {
+  name: string;
+  protocol: ImagePlaygroundProtocol;
+}
+
 export interface ImagePlaygroundData {
-  models: string[];
+  models: ImagePlaygroundModel[];
   keys: PlaygroundKey[];
   isAdmin: boolean;
 }
 
-/** 该模型能否处理 OpenAI Images 请求（模型声明了其他上游协议则不行） */
+/** 判定模型在图片工作台中应走哪种协议；不支持生图返回 null */
+export function imageModelProtocol(entry: CatalogEntry): ImagePlaygroundProtocol | null {
+  const upstream = entry.modelApiType;
+  if (upstream === "openai_images" || (!upstream && entry.provider.apiTypes.includes("openai_images"))) {
+    return entry.provider.apiTypes.includes("openai_images") ? "openai_images" : null;
+  }
+  const canGemini =
+    (upstream === "gemini_generate_content" || !upstream) && entry.provider.apiTypes.includes("gemini_generate_content");
+  if (canGemini && (entry.billingUnit === "image" || /image|imagen/i.test(entry.modelName))) {
+    return "gemini_generate_content";
+  }
+  return null;
+}
+
+/** 该模型能否在内置图片页使用 */
 export function isImageModel(entry: CatalogEntry): boolean {
-  const upstream = entry.modelApiType ?? "openai_images";
-  return upstream === "openai_images" && entry.provider.apiTypes.includes("openai_images");
+  return imageModelProtocol(entry) !== null;
+}
+
+function collectImageModels(entries: readonly CatalogEntry[]): ImagePlaygroundModel[] {
+  const map = new Map<string, ImagePlaygroundProtocol>();
+  for (const e of entries) {
+    const protocol = imageModelProtocol(e);
+    if (!protocol) continue;
+    // 优先保留已匹配的协议（同名模型一般协议一致）
+    if (!map.has(e.modelName)) map.set(e.modelName, protocol);
+  }
+  return [...map.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([name, protocol]) => ({ name, protocol }));
 }
 
 async function currentSession() {
@@ -67,7 +100,7 @@ export async function getImagePlayground(): Promise<ImagePlaygroundData> {
         .orderBy(asc(users.name), asc(apiKeys.createdAt)),
     ]);
     return {
-      models: [...new Set(catalog.filter(isImageModel).map((c) => c.modelName))].sort(),
+      models: collectImageModels(catalog),
       keys: keyRows
         .filter((k) => k.keyEncrypted && (!k.expiresAt || k.expiresAt.getTime() > Date.now()))
         .map((k) => ({
@@ -116,7 +149,7 @@ export async function getImagePlayground(): Promise<ImagePlaygroundData> {
     : [userTags];
 
   return {
-    models: [...new Set(visibleEntries(catalog, tagSets).filter(isImageModel).map((c) => c.modelName))].sort(),
+    models: collectImageModels(visibleEntries(catalog, tagSets)),
     keys: keyRows
       .filter((k) => k.enabled && k.keyEncrypted && (!k.expiresAt || k.expiresAt.getTime() > Date.now()))
       .map((k) => ({

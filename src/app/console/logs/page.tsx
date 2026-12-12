@@ -77,7 +77,11 @@ export default async function MyLogsPage({ searchParams }: { searchParams: Searc
                     <td className="text-xs text-zinc-600">{l.keyName ?? <span className="text-zinc-400">已删除</span>}</td>
                     <td className="text-right tabular-nums text-zinc-700">{formatNumber(l.latencyMs)} ms</td>
                     <td className="text-right text-xs tabular-nums text-zinc-500">
-                      {l.imageCount > 0 ? `${l.imageCount} 张` : `${formatNumber(l.inputTokens)} / ${formatNumber(l.outputTokens)}`}
+                      {l.imageCount > 0 && (l.inputTokens || l.outputTokens)
+                        ? `${l.imageCount} 张 · ${formatNumber(l.inputTokens)} / ${formatNumber(l.outputTokens)}`
+                        : l.imageCount > 0
+                          ? `${l.imageCount} 张`
+                          : `${formatNumber(l.inputTokens)} / ${formatNumber(l.outputTokens)}`}
                     </td>
                     <td className="text-right text-xs tabular-nums text-zinc-500">
                       {l.cacheReadTokens || l.cacheWriteTokens ? (

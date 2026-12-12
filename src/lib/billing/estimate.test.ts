@@ -54,3 +54,18 @@ test("estimateOutputTokens 未声明时用兜底值", () => {
   assert.equal(estimateOutputTokens({ max_tokens: 0 }, 2048), 2048);
   assert.equal(estimateOutputTokens({ max_tokens: "1000" }, 4096), 4096, "非数字声明应回退到默认值");
 });
+
+test("estimateInputTokens / estimateOutputTokens 支持 Gemini 请求体且不把 base64 图片按文本计数", () => {
+  const hugeBase64 = "A".repeat(500_000);
+  const tokens = estimateInputTokens({
+    systemInstruction: { parts: [{ text: "你是设计师" }] },
+    contents: [
+      {
+        role: "user",
+        parts: [{ text: "把背景换成海边" }, { inlineData: { mimeType: "image/png", data: hugeBase64 } }],
+      },
+    ],
+  });
+  assert.ok(tokens > 1100 && tokens < 2000, `期望只计固定图片开销而非 base64 字符数，实际 ${tokens}`);
+  assert.equal(estimateOutputTokens({ generationConfig: { maxOutputTokens: 2048 } }, 4096), 2048);
+});

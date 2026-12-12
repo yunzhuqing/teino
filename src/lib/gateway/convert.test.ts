@@ -307,3 +307,93 @@ test("错误：上游错误体改写为客户端协议信封", () => {
   const body = convertErrorBody("openai_chat", 400, JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "bad" } }));
   assert.deepEqual(JSON.parse(body), { error: { message: "bad", type: "invalid_request_error", code: 400 } });
 });
+
+test("请求：Chat → Gemini，system、工具声明与 tool_choice 转换", () => {
+  const ir = parseClientRequest("openai_chat", {
+    model: "gemini-2.5-flash",
+    messages: [
+      { role: "system", content: "你是助手" },
+      { role: "user", content: "查北京天气" },
+      { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "weather", arguments: '{"city":"北京"}' } }] },
+      { role: "tool", tool_call_id: "c1", content: '{"temp":25}' },
+    ],
+    tools: [{ type: "function", function: { name: "weather", description: "查天气", parameters: weatherTool } }],
+    tool_choice: "required",
+    max_tokens: 512,
+  });
+  const out = buildUpstreamRequest("gemini_generate_content", ir, "gemini-2.5-flash", 4096);
+  assert.deepEqual(out.systemInstruction, { parts: [{ text: "你是助手" }] });
+  assert.deepEqual(out.tools, [{ functionDeclarations: [{ name: "weather", description: "查天气", parameters: weatherTool }] }]);
+  assert.deepEqual(out.toolConfig, { functionCallingConfig: { mode: "ANY" } });
+  assert.deepEqual(out.generationConfig, { maxOutputTokens: 512 });
+  assert.deepEqual(out.contents, [
+    { role: "user", parts: [{ text: "查北京天气" }] },
+    { role: "model", parts: [{ functionCall: { id: "c1", name: "weather", args: { city: "北京" } } }] },
+    { role: "user", parts: [{ functionResponse: { id: "c1", name: "weather", response: { temp: 25 } } }] },
+  ]);
+});
+
+test("请求：Gemini 原生专有能力（googleSearch / imageConfig / IMAGE 模态）跨协议时报错以保留同协议透传", () => {
+  assert.throws(
+    () => parseClientRequest("gemini_generate_content", { contents: [], tools: [{ googleSearch: {} }] }),
+    /googleSearch/,
+  );
+  assert.throws(
+    () => parseClientRequest("gemini_generate_content", { contents: [], generationConfig: { responseModalities: ["TEXT", "IMAGE"] } }),
+    /responseModalities/,
+  );
+  assert.throws(
+    () => parseClientRequest("gemini_generate_content", { contents: [], generationConfig: { imageConfig: { aspectRatio: "16:9" } } }),
+    /imageConfig/,
+  );
+});
+
+test("响应与流式：Gemini → Chat，思考内容丢弃、工具调用与 usage 还原", async () => {
+  const out = convertResponse(
+    "gemini_generate_content",
+    "openai_chat",
+    {
+      candidates: [
+        {
+          content: {
+            role: "model",
+            parts: [
+              { text: "先想想", thought: true },
+              { text: "查一下" },
+              { functionCall: { id: "fc1", name: "weather", args: { city: "上海" } } },
+            ],
+          },
+          finishReason: "STOP",
+        },
+      ],
+      usageMetadata: { promptTokenCount: 100, cachedContentTokenCount: 40, candidatesTokenCount: 15, thoughtsTokenCount: 5 },
+    },
+    { model: "gemini-2.5-flash", request: {} },
+  );
+  const choice = (out.choices as Obj[])[0];
+  assert.equal(choice.finish_reason, "tool_calls");
+  assert.deepEqual(choice.message, {
+    role: "assistant",
+    content: "查一下",
+    tool_calls: [{ id: "fc1", type: "function", function: { name: "weather", arguments: '{"city":"上海"}' } }],
+  });
+  assert.deepEqual(out.usage, { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, prompt_tokens_details: { cached_tokens: 40 } });
+
+  const rawStream =
+    formatSse({ data: JSON.stringify({ candidates: [{ content: { role: "model", parts: [{ text: "你" }] } }] }) }) +
+    formatSse({
+      data: JSON.stringify({
+        candidates: [{ content: { role: "model", parts: [{ text: "好" }] }, finishReason: "STOP" }],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 4 },
+      }),
+    });
+  const { stream, done } = convertStream("gemini_generate_content", "openai_chat", streamOf(rawStream), {
+    model: "gemini-2.5-flash",
+    request: { stream_options: { include_usage: true } },
+  });
+  const evs = await collect(stream);
+  const chunks = json(evs);
+  const text = chunks.flatMap((c) => (c.choices as Obj[]).map((ch) => (ch.delta as Obj).content ?? "")).join("");
+  assert.equal(text, "你好");
+  assert.deepEqual((await done).usage, { inputTokens: 10, outputTokens: 4 });
+});

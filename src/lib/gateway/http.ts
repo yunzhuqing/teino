@@ -2,7 +2,7 @@ import "server-only";
 import { decrypt } from "../crypto";
 import type { ApiType } from "../db/schema";
 import type { CandidateWithSecret } from "./repository";
-import { buildUpstreamHeaders, buildUpstreamUrl, errorBody, type ImageOperation } from "./upstream";
+import { buildUpstreamHeaders, buildUpstreamUrl, errorBody, type UpstreamUrlOptions } from "./upstream";
 
 const UPSTREAM_TIMEOUT_MS = Math.max(1000, Number(process.env.GATEWAY_UPSTREAM_TIMEOUT_MS) || 60_000);
 const RESPONSE_HEADERS = ["content-type", "cache-control", "x-request-id", "request-id", "openai-processing-ms"];
@@ -10,7 +10,13 @@ const RESPONSE_HEADERS = ["content-type", "cache-control", "x-request-id", "requ
 export function extractKey(req: Request): string | null {
   const auth = req.headers.get("authorization");
   if (auth?.toLowerCase().startsWith("bearer ")) return auth.slice(7).trim() || null;
-  return req.headers.get("x-api-key")?.trim() || null;
+  const headerKey = req.headers.get("x-api-key")?.trim() || req.headers.get("x-goog-api-key")?.trim();
+  if (headerKey) return headerKey;
+  try {
+    return new URL(req.url).searchParams.get("key")?.trim() || null;
+  } catch {
+    return null;
+  }
 }
 
 export function errorResponse(apiType: ApiType, status: number, message: string, extra?: Record<string, string>) {
@@ -47,7 +53,7 @@ export async function callUpstream(
   upstreamApiType: ApiType,
   target: CandidateWithSecret,
   body: BodyInit,
-  options: { operation?: ImageOperation; contentType?: string | null } = {},
+  options: UpstreamUrlOptions & { contentType?: string | null } = {},
 ): Promise<Response> {
   const apiKey = decrypt(target.provider.apiKeyEncrypted);
   const timeout = new AbortController();
@@ -55,7 +61,13 @@ export async function callUpstream(
   try {
     // FormData 的 content-type 必须由 fetch 生成（含 boundary）；其余请求默认 JSON
     const contentType = options.contentType === undefined ? "application/json" : options.contentType;
-    return await fetch(buildUpstreamUrl(target.provider.baseUrl, upstreamApiType, options.operation), {
+    const url = buildUpstreamUrl(target.provider.baseUrl, upstreamApiType, {
+      operation: options.operation,
+      model: options.model ?? target.upstreamModel,
+      stream: options.stream,
+      alt: options.alt,
+    });
+    return await fetch(url, {
       method: "POST",
       headers: buildUpstreamHeaders(upstreamApiType, apiKey, req.headers, target.provider.extraHeaders, contentType),
       body,

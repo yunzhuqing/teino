@@ -9,12 +9,16 @@ export default async function DocsPage() {
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
-  const base = `${proto}://${host}/v1`;
+  const origin = `${proto}://${host}`;
+  const base = `${origin}/v1`;
+  const geminiBase = `${origin}/v1beta`;
 
   const endpoints = [
     ["POST", "/v1/chat/completions", "OpenAI Chat Completions"],
     ["POST", "/v1/responses", "OpenAI Responses API"],
     ["POST", "/v1/messages", "Anthropic Messages API"],
+    ["POST", "/v1beta/models/{model}:generateContent", "Gemini generateContent（亦兼容 /v1/models/...）"],
+    ["POST", "/v1beta/models/{model}:streamGenerateContent", "Gemini 流式 generateContent（支持 ?alt=sse）"],
     ["POST", "/v1/images/generations", "OpenAI Images · 图片生成（JSON）"],
     ["POST", "/v1/images/edits", "OpenAI Images · 图片编辑（multipart）"],
     ["GET", "/v1/models", "可用模型列表"],
@@ -61,6 +65,56 @@ const msg = await client.messages.create({
   max_tokens: 1024,
   messages: [{ role: "user", content: "Hello" }],
 });`}</Code>
+        </section>
+
+        <section className="glass space-y-3 p-5">
+          <h2 className="text-sm font-semibold">Gemini generateContent · 图片生成、工具与 Web Search</h2>
+          <p className="text-sm text-zinc-700">
+            完全兼容 Google Gemini 原生 <code className="font-mono text-violet-700">generateContent</code> 与 <code className="font-mono text-violet-700">streamGenerateContent</code> 接口，支持 <code className="font-mono text-violet-700">x-goog-api-key</code>、<code className="font-mono text-violet-700">Authorization: Bearer</code> 或 <code className="font-mono text-violet-700">?key=</code> 鉴权。同协议上游下请求体与响应体原样透传，完整支持图片生成参数（<code className="font-mono text-violet-700">responseModalities</code>、<code className="font-mono text-violet-700">imageConfig</code>）、函数工具（<code className="font-mono text-violet-700">functionDeclarations</code>）以及联网搜索（<code className="font-mono text-violet-700">googleSearch</code>）。
+          </p>
+          <Code>{`# 1. Google GenAI SDK（@google/genai）
+import { GoogleGenAI } from "@google/genai";
+
+const ai = new GoogleGenAI({
+  apiKey: "sk-tn-...",
+  httpOptions: { baseUrl: "${origin}" },
+});
+const res = await ai.models.generateContent({
+  model: "gemini-2.5-flash",
+  contents: "今天有哪些重要的 AI 新闻？",
+  config: {
+    tools: [{ googleSearch: {} }],
+  },
+});
+
+# 2. cURL · 图片生成参数指定（宽高比、分辨率 + 联网搜索）
+curl "${geminiBase}/models/gemini-2.5-flash-image:generateContent" \
+  -H "x-goog-api-key: sk-tn-..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "contents": [{"role": "user", "parts": [{"text": "画一只在月球上喝咖啡的橘猫，赛博朋克风格"}]}],
+    "tools": [{"googleSearch": {}}],
+    "generationConfig": {
+      "responseModalities": ["TEXT", "IMAGE"],
+      "imageConfig": { "aspectRatio": "16:9", "imageSize": "2K" }
+    }
+  }'
+
+# 3. cURL · 工具调用（Function Calling）
+curl "${geminiBase}/models/gemini-2.5-flash:generateContent" \
+  -H "x-goog-api-key: sk-tn-..." \
+  -H "Content-Type: application/json" \
+  -d '{
+    "contents": [{"role": "user", "parts": [{"text": "查一下北京天气"}]}],
+    "tools": [{
+      "functionDeclarations": [{
+        "name": "get_weather",
+        "description": "获取城市天气",
+        "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}
+      }]
+    }],
+    "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}}
+  }'`}</Code>
         </section>
 
         <section className="glass space-y-3 p-5">

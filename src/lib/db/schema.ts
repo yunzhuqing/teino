@@ -14,7 +14,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
-export const API_TYPES = ["openai_chat", "openai_responses", "anthropic_messages", "openai_images"] as const;
+export const API_TYPES = ["openai_chat", "openai_responses", "anthropic_messages", "openai_images", "gemini_generate_content"] as const;
 export type ApiType = (typeof API_TYPES)[number];
 
 export const TAG_ENTITY_TYPES = ["provider", "model", "user", "api_key"] as const;

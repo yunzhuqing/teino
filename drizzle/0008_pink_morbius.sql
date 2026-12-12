@@ -1,0 +1,1 @@
+ALTER TYPE "public"."api_type" ADD VALUE 'gemini_generate_content';

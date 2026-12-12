@@ -57,6 +57,13 @@
       "when": 1794645562016,
       "tag": "0007_milky_sunset_bain",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797068827232,
+      "tag": "0008_pink_morbius",
+      "breakpoints": true
     }
   ]
 }

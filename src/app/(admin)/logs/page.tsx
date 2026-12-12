@@ -60,7 +60,11 @@ export default async function LogsPage() {
                     <td className={`text-right tabular-nums ${l.attempts > 1 ? "text-amber-600" : "text-zinc-500"}`}>{l.attempts}</td>
                     <td className="text-right tabular-nums text-zinc-700">{formatNumber(l.latencyMs)} ms</td>
                     <td className="text-right text-xs tabular-nums text-zinc-500">
-                      {l.imageCount > 0 ? `${l.imageCount} 张` : `${formatNumber(l.inputTokens)} / ${formatNumber(l.outputTokens)}`}
+                      {l.imageCount > 0 && (l.inputTokens || l.outputTokens)
+                        ? `${l.imageCount} 张 · ${formatNumber(l.inputTokens)} / ${formatNumber(l.outputTokens)}`
+                        : l.imageCount > 0
+                          ? `${l.imageCount} 张`
+                          : `${formatNumber(l.inputTokens)} / ${formatNumber(l.outputTokens)}`}
                     </td>
                     <td className="text-right text-xs tabular-nums text-zinc-500">
                       {l.cacheReadTokens || l.cacheWriteTokens ? (
