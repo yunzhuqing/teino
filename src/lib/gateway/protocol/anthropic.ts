@@ -8,19 +8,19 @@ import {
   present,
   str,
   UnsupportedFieldError,
+  type IrFileSource,
   type IrImageSource,
   type IrMessage,
   type IrPart,
-  type IrRequest,
-  type IrResponse,
+  type IrReasoningEffort,
+  type IrResponseFormat,
   type IrStopReason,
-  type IrStreamEvent,
   type IrToolChoice,
   type IrUsage,
   type Obj,
 } from "../ir";
 import type { SseEvent } from "../sse";
-import { parseJson, sse, UpstreamStreamError, type Codec, type EncodeContext } from "./shared";
+import { parseJson, sse, UpstreamStreamError, type Codec } from "./shared";
 
 /** 无法映射到 IR、会改变输出语义的字段 */
 const UNSUPPORTED = ["top_k", "container", "mcp_servers"];
@@ -30,6 +30,13 @@ function parseImageSource(src: unknown): IrImageSource {
   if (src.type === "base64") return { type: "base64", mediaType: str(src.media_type) ?? "image/png", data: str(src.data) ?? "" };
   if (src.type === "url") return { type: "url", url: str(src.url) ?? "" };
   throw new UnsupportedFieldError(`image.source.type=${String(src.type)}`);
+}
+
+function parseFileSource(src: unknown): IrFileSource {
+  if (!isObj(src)) throw new InvalidRequestError("document.source 缺失");
+  if (src.type === "base64") return { type: "base64", mediaType: str(src.media_type) ?? "application/pdf", data: str(src.data) ?? "" };
+  if (src.type === "url") return { type: "url", url: str(src.url) ?? "" };
+  throw new UnsupportedFieldError(`document.source.type=${String(src.type)}`);
 }
 
 function parseBlocks(content: unknown, where: string): IrPart[] {
@@ -43,6 +50,9 @@ function parseBlocks(content: unknown, where: string): IrPart[] {
         break;
       case "image":
         out.push({ type: "image", source: parseImageSource(b.source) });
+        break;
+      case "document":
+        out.push({ type: "file", source: parseFileSource(b.source), filename: str(b.title) });
         break;
       case "tool_use":
         out.push({ type: "tool_use", id: str(b.id) ?? genId("toolu"), name: str(b.name) ?? "", input: b.input ?? {} });
@@ -96,6 +106,13 @@ function buildBlocks(parts: readonly IrPart[]): Obj[] {
         break;
       case "image":
         out.push({ type: "image", source: buildImageSource(p.source) });
+        break;
+      case "file":
+        out.push({
+          type: "document",
+          source: p.source.type === "base64" ? { type: "base64", media_type: p.source.mediaType, data: p.source.data } : { type: "url", url: p.source.url },
+          ...(p.filename ? { title: p.filename } : {}),
+        });
         break;
       case "tool_use":
         out.push({ type: "tool_use", id: p.id, name: p.name, input: isObj(p.input) ? p.input : {} });
@@ -169,11 +186,28 @@ export const anthropicCodec: Codec = {
     });
 
     const stop = asArray(body.stop_sequences).filter((s): s is string => typeof s === "string");
+    const parallelToolCalls = isObj(body.tool_choice) && body.tool_choice.disable_parallel_tool_use === true ? false : undefined;
+    let responseFormat: IrResponseFormat | undefined;
+    if (isObj(body.output_config) && isObj(body.output_config.format) && body.output_config.format.type === "json_schema" && isObj(body.output_config.format.schema)) {
+      responseFormat = { type: "json_schema", name: "response", schema: body.output_config.format.schema };
+    }
+    let reasoningEffort: IrReasoningEffort | undefined;
+    if (isObj(body.thinking)) {
+      if (body.thinking.type === "disabled") reasoningEffort = "none";
+      else if (body.thinking.type === "adaptive") reasoningEffort = "medium";
+      else if (body.thinking.type === "enabled") {
+        const budget = num(body.thinking.budget_tokens) ?? 4096;
+        reasoningEffort = budget <= 2048 ? "low" : budget <= 10240 ? "medium" : "high";
+      }
+    }
     return {
       system,
       messages,
       tools,
       toolChoice: parseToolChoice(body.tool_choice),
+      parallelToolCalls,
+      responseFormat,
+      reasoningEffort,
       maxTokens: num(body.max_tokens),
       temperature: num(body.temperature),
       topP: num(body.top_p),
@@ -183,6 +217,7 @@ export const anthropicCodec: Codec = {
   },
 
   buildRequest(ir, model) {
+    if (ir.webSearch) throw new UnsupportedFieldError("tools.web_search", "Anthropic 上游不支持通用联网搜索工具");
     const out: Obj = {
       model,
       max_tokens: ir.maxTokens,
@@ -195,10 +230,41 @@ export const anthropicCodec: Codec = {
     if (ir.tools.length) {
       out.tools = ir.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
       const c = ir.toolChoice;
-      if (c) out.tool_choice = c.type === "required" ? { type: "any" } : c.type === "tool" ? { type: "tool", name: c.name } : { type: c.type };
+      const choice: Obj | undefined = c
+        ? c.type === "required"
+          ? { type: "any" }
+          : c.type === "tool"
+            ? { type: "tool", name: c.name }
+            : { type: c.type }
+        : ir.parallelToolCalls === false
+          ? { type: "auto" }
+          : undefined;
+      if (choice) {
+        if (ir.parallelToolCalls === false && choice.type !== "none") choice.disable_parallel_tool_use = true;
+        out.tool_choice = choice;
+      }
     }
-    if (ir.temperature !== undefined) out.temperature = ir.temperature;
-    if (ir.topP !== undefined) out.top_p = ir.topP;
+    if (ir.responseFormat) {
+      out.output_config = {
+        format: {
+          type: "json_schema",
+          schema: ir.responseFormat.type === "json_schema" ? ir.responseFormat.schema : { type: "object", additionalProperties: true },
+        },
+      };
+    }
+    const thinkingEnabled = ir.reasoningEffort !== undefined && ir.reasoningEffort !== "none";
+    if (thinkingEnabled) {
+      const budget =
+        ir.reasoningEffort === "minimal" || ir.reasoningEffort === "low" ? 1024 : ir.reasoningEffort === "medium" ? 4096 : 16000;
+      const maxTokens = typeof out.max_tokens === "number" ? out.max_tokens : 4096;
+      const safeBudget = Math.max(1024, Math.min(budget, maxTokens - 1));
+      if (maxTokens > safeBudget) {
+        out.thinking = { type: "enabled", budget_tokens: safeBudget };
+      }
+    } else if (ir.temperature !== undefined) {
+      out.temperature = ir.temperature;
+    }
+    if (ir.topP !== undefined && !thinkingEnabled) out.top_p = ir.topP;
     if (ir.stopSequences.length) out.stop_sequences = ir.stopSequences;
     if (ir.stream) out.stream = true;
     return out;

@@ -137,8 +137,8 @@ test("请求：Anthropic 未知 role 报错并带上实际值", () => {
 test("请求：不支持的字段明确报错", () => {
   assert.throws(() => parseClientRequest("openai_responses", { input: "x", previous_response_id: "resp_1" }), UnsupportedFieldError);
   assert.throws(() => parseClientRequest("openai_responses", { input: "x", store: true }), /store/);
-  assert.throws(() => parseClientRequest("openai_responses", { input: "x", tools: [{ type: "web_search" }] }), /web_search/);
-  assert.throws(() => parseClientRequest("openai_chat", { messages: [], response_format: { type: "json_object" } }), /response_format/);
+  assert.throws(() => parseClientRequest("openai_responses", { input: "x", tools: [{ type: "file_search" }] }), /file_search/);
+  assert.throws(() => parseClientRequest("openai_chat", { messages: [], logit_bias: { "1": 1 } }), /logit_bias/);
   assert.throws(() => parseClientRequest("anthropic_messages", { messages: [], top_k: 5 }), /top_k/);
   // 惰性元数据与无害 include 不报错
   parseClientRequest("openai_responses", { input: "x", store: false, user: "u", metadata: {}, include: ["reasoning.encrypted_content"] });
@@ -333,10 +333,10 @@ test("请求：Chat → Gemini，system、工具声明与 tool_choice 转换", (
   ]);
 });
 
-test("请求：Gemini 原生专有能力（googleSearch / imageConfig / IMAGE 模态）跨协议时报错以保留同协议透传", () => {
+test("请求：Gemini 原生专有能力（codeExecution / imageConfig / IMAGE 模态）跨协议时报错以保留同协议透传", () => {
   assert.throws(
-    () => parseClientRequest("gemini_generate_content", { contents: [], tools: [{ googleSearch: {} }] }),
-    /googleSearch/,
+    () => parseClientRequest("gemini_generate_content", { contents: [], tools: [{ codeExecution: {} }] }),
+    /codeExecution/,
   );
   assert.throws(
     () => parseClientRequest("gemini_generate_content", { contents: [], generationConfig: { responseModalities: ["TEXT", "IMAGE"] } }),
@@ -396,4 +396,154 @@ test("响应与流式：Gemini → Chat，思考内容丢弃、工具调用与 u
   const text = chunks.flatMap((c) => (c.choices as Obj[]).map((ch) => (ch.delta as Obj).content ?? "")).join("");
   assert.equal(text, "你好");
   assert.deepEqual((await done).usage, { inputTokens: 10, outputTokens: 4 });
+});
+
+test("跨协议：Responses namespace 工具扁平化发往 Gemini，响应时还原 namespace 与 name", () => {
+  const clientReq = {
+    model: "gemini-4-neon",
+    input: [
+      { role: "user", content: "查北京天气" },
+      { type: "function_call", call_id: "c1", namespace: "geo", name: "weather", arguments: '{"city":"北京"}' },
+      { type: "function_call_output", call_id: "c1", output: "晴" },
+    ],
+    tools: [
+      {
+        type: "namespace",
+        name: "geo",
+        description: "地理工具",
+        tools: [{ type: "function", name: "weather", description: "查天气", parameters: weatherTool }],
+      },
+    ],
+    tool_choice: { type: "function", namespace: "geo", name: "weather" },
+    store: false,
+  };
+  const ir = parseClientRequest("openai_responses", clientReq);
+  const upstreamReq = buildUpstreamRequest("gemini_generate_content", ir, "gemini-4-neon", 4096);
+  assert.deepEqual(upstreamReq.tools, [
+    { functionDeclarations: [{ name: "geo__weather", description: "查天气", parameters: weatherTool }] },
+  ]);
+  assert.deepEqual(upstreamReq.toolConfig, { functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["geo__weather"] } });
+
+  const resp = convertResponse(
+    "gemini_generate_content",
+    "openai_responses",
+    {
+      candidates: [
+        {
+          content: { role: "model", parts: [{ functionCall: { id: "c2", name: "geo__weather", args: { city: "上海" } } }] },
+          finishReason: "STOP",
+        },
+      ],
+      usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
+    },
+    { model: "gemini-4-neon", request: clientReq },
+  );
+  const [fc] = resp.output as Obj[];
+  assert.equal(fc.type, "function_call");
+  assert.equal(fc.namespace, "geo");
+  assert.equal(fc.name, "weather");
+  assert.equal(fc.arguments, '{"city":"上海"}');
+});
+
+test("跨协议：Responses 结构化输出、reasoning.effort、web_search 与 input_file 发往 Gemini / Chat / Anthropic", () => {
+  const schema = { type: "object", properties: { answer: { type: "string" } }, required: ["answer"], additionalProperties: false };
+  const ir = parseClientRequest("openai_responses", {
+    model: "gemini-4-neon",
+    input: [
+      {
+        role: "user",
+        content: [
+          { type: "input_text", text: "总结这份 PDF" },
+          { type: "input_file", filename: "doc.pdf", file_data: "data:application/pdf;base64,JVBERi0=" },
+        ],
+      },
+    ],
+    text: { format: { type: "json_schema", name: "summary", schema, strict: true } },
+    reasoning: { effort: "high" },
+    tools: [{ type: "web_search" }],
+    store: false,
+  });
+
+  // 1) 发往 Gemini 4（thinkingLevel + responseJsonSchema + googleSearch + inlineData PDF）
+  const gem4 = buildUpstreamRequest("gemini_generate_content", ir, "gemini-4-neon", 4096);
+  assert.deepEqual(gem4.tools, [{ googleSearch: {} }]);
+  assert.deepEqual(gem4.generationConfig, {
+    responseMimeType: "application/json",
+    responseJsonSchema: schema,
+    thinkingConfig: { thinkingLevel: "HIGH" },
+  });
+  assert.deepEqual(gem4.contents, [
+    {
+      role: "user",
+      parts: [{ text: "总结这份 PDF" }, { inlineData: { mimeType: "application/pdf", data: "JVBERi0=" } }],
+    },
+  ]);
+
+  // 2) 发往 Gemini 2.5（自动使用 thinkingBudget）
+  const gem25 = buildUpstreamRequest("gemini_generate_content", ir, "gemini-2.5-pro", 4096);
+  assert.deepEqual((gem25.generationConfig as Obj).thinkingConfig, { thinkingBudget: 24576 });
+
+  // 3) 带 web_search 发往 Chat / Anthropic 应明确报错
+  assert.throws(() => buildUpstreamRequest("openai_chat", ir, "gpt-5", 4096), /web_search/);
+  assert.throws(() => buildUpstreamRequest("anthropic_messages", ir, "claude-opus-5-5", 4096), /web_search/);
+
+  // 4) 不带 web_search 时，Chat 与 Anthropic 都能正确映射结构化输出、reasoning 与 PDF
+  const noSearch = { ...ir, webSearch: undefined };
+  const chat = buildUpstreamRequest("openai_chat", noSearch, "gpt-5", 4096);
+  assert.equal(chat.reasoning_effort, "high");
+  assert.deepEqual(chat.response_format, { type: "json_schema", json_schema: { name: "summary", schema, strict: true } });
+
+  const anth = buildUpstreamRequest("anthropic_messages", noSearch, "claude-opus-5-5", 4096);
+  assert.deepEqual(anth.output_config, { format: { type: "json_schema", schema } });
+  assert.deepEqual(anth.thinking, { type: "enabled", budget_tokens: 4095 });
+  assert.deepEqual(((anth.messages as Obj[])[0].content as Obj[])[1], {
+    type: "document",
+    source: { type: "base64", media_type: "application/pdf", data: "JVBERi0=" },
+    title: "doc.pdf",
+  });
+});
+
+test("跨协议：Responses allowed_tools 白名单、parallel_tool_calls 与 custom 工具往返", () => {
+  const clientReq = {
+    model: "gemini-4-neon",
+    input: [
+      { role: "user", content: "执行脚本" },
+      { type: "custom_tool_call", call_id: "ct1", name: "run_sql", input: "SELECT 1" },
+      { type: "custom_tool_call_output", call_id: "ct1", output: "1" },
+    ],
+    tools: [
+      { type: "custom", name: "run_sql", description: "执行 SQL" },
+      { type: "function", name: "unused", parameters: weatherTool },
+    ],
+    tool_choice: { type: "allowed_tools", mode: "required", tools: [{ type: "custom", name: "run_sql" }] },
+    parallel_tool_calls: false,
+    store: false,
+  };
+  const ir = parseClientRequest("openai_responses", clientReq);
+  assert.equal(ir.tools.length, 1);
+  assert.equal(ir.tools[0].name, "run_sql");
+  assert.deepEqual(ir.toolChoice, { type: "required" });
+  assert.equal(ir.parallelToolCalls, false);
+
+  const anth = buildUpstreamRequest("anthropic_messages", ir, "claude-opus-5-5", 4096);
+  assert.deepEqual(anth.tool_choice, { type: "any", disable_parallel_tool_use: true });
+
+  const resp = convertResponse(
+    "gemini_generate_content",
+    "openai_responses",
+    {
+      candidates: [
+        {
+          content: { role: "model", parts: [{ functionCall: { id: "ct2", name: "run_sql", args: { input: "SELECT 2" } } }] },
+          finishReason: "STOP",
+        },
+      ],
+      usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 3 },
+    },
+    { model: "gemini-4-neon", request: clientReq },
+  );
+  const [item] = resp.output as Obj[];
+  assert.equal(item.type, "custom_tool_call");
+  assert.equal(item.name, "run_sql");
+  assert.equal(item.input, "SELECT 2");
 });

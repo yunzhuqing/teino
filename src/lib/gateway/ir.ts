@@ -7,9 +7,12 @@
 
 export type IrImageSource = { type: "base64"; mediaType: string; data: string } | { type: "url"; url: string };
 
+export type IrFileSource = { type: "base64"; mediaType: string; data: string } | { type: "url"; url: string };
+
 export type IrPart =
   | { type: "text"; text: string }
   | { type: "image"; source: IrImageSource }
+  | { type: "file"; source: IrFileSource; filename?: string }
   | { type: "tool_use"; id: string; name: string; input: unknown }
   | { type: "tool_result"; toolUseId: string; content: IrPart[]; isError?: boolean }
   /** 推理内容：跨协议时丢弃（签名 / 加密内容无法在协议间搬运） */
@@ -24,15 +27,26 @@ export interface IrTool {
   name: string;
   description?: string;
   inputSchema: Record<string, unknown>;
+  strict?: boolean;
 }
 
 export type IrToolChoice = { type: "auto" | "none" | "required" } | { type: "tool"; name: string };
+
+export type IrResponseFormat =
+  | { type: "json_object" }
+  | { type: "json_schema"; name: string; description?: string; schema: Record<string, unknown>; strict?: boolean };
+
+export type IrReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface IrRequest {
   system: IrPart[];
   messages: IrMessage[];
   tools: IrTool[];
   toolChoice?: IrToolChoice;
+  parallelToolCalls?: boolean;
+  responseFormat?: IrResponseFormat;
+  reasoningEffort?: IrReasoningEffort;
+  webSearch?: boolean;
   maxTokens?: number;
   temperature?: number;
   topP?: number;

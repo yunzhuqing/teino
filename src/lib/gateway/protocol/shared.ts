@@ -1,4 +1,4 @@
-import type { IrImageSource, IrRequest, IrResponse, IrStreamEvent, Obj } from "../ir";
+import type { IrFileSource, IrImageSource, IrReasoningEffort, IrRequest, IrResponse, IrStreamEvent, Obj } from "../ir";
 import { isObj, str } from "../ir";
 import type { SseEvent } from "../sse";
 
@@ -47,6 +47,46 @@ export function imageFromUrl(url: string): IrImageSource {
 
 export function imageToUrl(src: IrImageSource): string {
   return src.type === "base64" ? `data:${src.mediaType};base64,${src.data}` : src.url;
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  pdf: "application/pdf",
+  txt: "text/plain",
+  md: "text/markdown",
+  csv: "text/csv",
+  json: "application/json",
+  html: "text/html",
+  xml: "application/xml",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+};
+
+export function guessMediaType(filename?: string, fallback = "application/pdf"): string {
+  if (!filename) return fallback;
+  const ext = filename.split(".").pop()?.toLowerCase();
+  return (ext && MIME_BY_EXT[ext]) || fallback;
+}
+
+/** 解析 data URL 或裸 base64 字符串为 IrFileSource */
+export function fileFromData(data: string, filename?: string): IrFileSource {
+  const m = DATA_URL.exec(data);
+  if (m) return { type: "base64", mediaType: m[1], data: m[2] };
+  return { type: "base64", mediaType: guessMediaType(filename), data };
+}
+
+export function fileToDataUrl(src: IrFileSource): string {
+  return src.type === "base64" ? `data:${src.mediaType};base64,${src.data}` : src.url;
+}
+
+const REASONING_EFFORTS = new Set<IrReasoningEffort>(["none", "minimal", "low", "medium", "high", "xhigh", "max"]);
+
+export function parseReasoningEffort(v: unknown): IrReasoningEffort | undefined {
+  if (typeof v !== "string") return undefined;
+  const norm = v.trim().toLowerCase() as IrReasoningEffort;
+  return REASONING_EFFORTS.has(norm) ? norm : undefined;
 }
 
 export function parseJson(data: string): unknown {

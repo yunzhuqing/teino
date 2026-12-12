@@ -9,9 +9,12 @@ import {
   str,
   textOf,
   UnsupportedFieldError,
+  type IrFileSource,
   type IrImageSource,
   type IrMessage,
   type IrPart,
+  type IrReasoningEffort,
+  type IrResponseFormat,
   type IrStopReason,
   type IrTool,
   type IrToolChoice,
@@ -19,7 +22,7 @@ import {
   type Obj,
 } from "../ir";
 import type { SseEvent } from "../sse";
-import { parseJson, sse, UpstreamStreamError, type Codec } from "./shared";
+import { parseJson, parseReasoningEffort, sse, UpstreamStreamError, type Codec } from "./shared";
 
 /** Gemini 原生服务端能力，无法跨协议映射到 OpenAI / Anthropic（同协议透传不受限制） */
 const UNSUPPORTED_TOP = ["cachedContent", "cached_content"];
@@ -28,22 +31,25 @@ function pick(o: Obj, camel: string, snake: string): unknown {
   return o[camel] !== undefined ? o[camel] : o[snake];
 }
 
-function parseInlineData(raw: Obj, where: string): IrPart {
+function parseInlineData(raw: Obj): IrPart {
   const mime = str(pick(raw, "mimeType", "mime_type")) ?? "image/png";
   const data = str(raw.data) ?? "";
-  if (!mime.toLowerCase().startsWith("image/")) {
-    throw new UnsupportedFieldError(`${where}.inlineData`, `跨协议仅支持图片输入，不支持 ${mime}`);
+  if (mime.toLowerCase().startsWith("image/")) {
+    return { type: "image", source: { type: "base64", mediaType: mime, data } };
   }
-  return { type: "image", source: { type: "base64", mediaType: mime, data } };
+  return { type: "file", source: { type: "base64", mediaType: mime, data } };
 }
 
 function parseFileData(raw: Obj, where: string): IrPart {
   const mime = str(pick(raw, "mimeType", "mime_type")) ?? "";
   const uri = str(pick(raw, "fileUri", "file_uri")) ?? "";
-  if (!/^https?:\/\//i.test(uri) || (mime && !mime.toLowerCase().startsWith("image/"))) {
-    throw new UnsupportedFieldError(`${where}.fileData`, "跨协议仅支持 http(s) 图片链接");
+  if (!/^https?:\/\//i.test(uri)) {
+    throw new UnsupportedFieldError(`${where}.fileData`, "跨协议仅支持 http(s) 链接");
   }
-  return { type: "image", source: { type: "url", url: uri } };
+  if (!mime || mime.toLowerCase().startsWith("image/")) {
+    return { type: "image", source: { type: "url", url: uri } };
+  }
+  return { type: "file", source: { type: "url", url: uri } };
 }
 
 function parseParts(parts: unknown, where: string, pendingCalls?: Map<string, string[]>): IrPart[] {
@@ -57,7 +63,7 @@ function parseParts(parts: unknown, where: string, pendingCalls?: Map<string, st
     }
     const inline = pick(p, "inlineData", "inline_data");
     if (isObj(inline)) {
-      out.push(parseInlineData(inline, where));
+      out.push(parseInlineData(inline));
       continue;
     }
     const fileData = pick(p, "fileData", "file_data");
@@ -94,12 +100,13 @@ function parseParts(parts: unknown, where: string, pendingCalls?: Map<string, st
   return out;
 }
 
-function parseTools(rawTools: unknown): IrTool[] {
+function parseTools(rawTools: unknown): { tools: IrTool[]; webSearch: boolean } {
   const out: IrTool[] = [];
+  let webSearch = false;
   for (const t of asArray(rawTools)) {
     if (!isObj(t)) throw new InvalidRequestError("tools 项必须是对象");
     if (present(t, "googleSearch") || present(t, "google_search") || present(t, "googleSearchRetrieval") || present(t, "google_search_retrieval")) {
-      throw new UnsupportedFieldError("tools.googleSearch", "联网搜索仅在 Gemini generateContent 同协议透传时可用");
+      webSearch = true;
     }
     if (present(t, "codeExecution") || present(t, "code_execution")) {
       throw new UnsupportedFieldError("tools.codeExecution", "代码执行仅在 Gemini generateContent 同协议透传时可用");
@@ -118,7 +125,38 @@ function parseTools(rawTools: unknown): IrTool[] {
       });
     }
   }
-  return out;
+  return { tools: out, webSearch };
+}
+
+function buildThinkingConfig(effort: IrReasoningEffort, model: string): Obj {
+  // Gemini 2.5 使用 thinkingBudget，Gemini 3+ 使用 thinkingLevel
+  if (/gemini-2\.5/i.test(model)) {
+    const budget = effort === "none" ? 0 : effort === "minimal" || effort === "low" ? 1024 : effort === "medium" ? 8192 : 24576;
+    return { thinkingBudget: budget };
+  }
+  if (effort === "none") return { thinkingBudget: 0 };
+  const level = effort === "minimal" || effort === "low" ? "LOW" : effort === "medium" ? "MEDIUM" : "HIGH";
+  return { thinkingLevel: level };
+}
+
+function parseThinkingEffort(cfg: Obj): IrReasoningEffort | undefined {
+  const tc = pick(cfg, "thinkingConfig", "thinking_config");
+  if (!isObj(tc)) return undefined;
+  const level = parseReasoningEffort(pick(tc, "thinkingLevel", "thinking_level"));
+  if (level) return level;
+  const budget = num(pick(tc, "thinkingBudget", "thinking_budget"));
+  if (budget === undefined) return undefined;
+  if (budget === 0) return "none";
+  if (budget <= 2048) return "low";
+  if (budget <= 10240) return "medium";
+  return "high";
+}
+
+function buildFilePart(src: IrFileSource): Obj {
+  if (src.type === "base64") {
+    return { inlineData: { mimeType: src.mediaType, data: src.data } };
+  }
+  return { fileData: { fileUri: src.url } };
 }
 
 function parseToolChoice(toolConfig: unknown): IrToolChoice | undefined {
@@ -153,6 +191,9 @@ function buildParts(parts: readonly IrPart[], toolNames: Map<string, string>): O
       case "image":
         out.push(buildImagePart(p.source));
         break;
+      case "file":
+        out.push(buildFilePart(p.source));
+        break;
       case "tool_use":
         toolNames.set(p.id, p.name);
         out.push({ functionCall: { id: p.id, name: p.name, args: isObj(p.input) ? p.input : {} } });
@@ -170,6 +211,7 @@ function buildParts(parts: readonly IrPart[], toolNames: Map<string, string>): O
         out.push({ functionResponse: { id: p.toolUseId, name, response } });
         for (const c of p.content) {
           if (c.type === "image") out.push(buildImagePart(c.source));
+          else if (c.type === "file") out.push(buildFilePart(c.source));
         }
         break;
       }
@@ -245,11 +287,14 @@ export const geminiCodec: Codec = {
       throw new UnsupportedFieldError("generationConfig.imageConfig", "图片生成参数仅在 Gemini generateContent 同协议透传时可用");
     }
     const mime = str(pick(cfg, "responseMimeType", "response_mime_type"));
-    if (mime && mime !== "text/plain") {
+    const rawSchema = pick(cfg, "responseJsonSchema", "response_json_schema") ?? pick(cfg, "responseSchema", "response_schema");
+    let responseFormat: IrResponseFormat | undefined;
+    if (isObj(rawSchema)) {
+      responseFormat = { type: "json_schema", name: "response", schema: rawSchema };
+    } else if (mime === "application/json") {
+      responseFormat = { type: "json_object" };
+    } else if (mime && mime !== "text/plain") {
       throw new UnsupportedFieldError("generationConfig.responseMimeType", mime);
-    }
-    if (present(cfg, "responseSchema") || present(cfg, "response_schema")) {
-      throw new UnsupportedFieldError("generationConfig.responseSchema");
     }
 
     const sysRaw = pick(body, "systemInstruction", "system_instruction");
@@ -266,7 +311,7 @@ export const geminiCodec: Codec = {
       messages.push({ role, content: parseParts(c.parts, `contents[${i}]`, pendingCalls) });
     });
 
-    const tools = parseTools(body.tools);
+    const { tools, webSearch } = parseTools(body.tools);
     const stop = asArray(pick(cfg, "stopSequences", "stop_sequences")).filter((s): s is string => typeof s === "string");
 
     return {
@@ -274,6 +319,9 @@ export const geminiCodec: Codec = {
       messages,
       tools,
       toolChoice: parseToolChoice(pick(body, "toolConfig", "tool_config")),
+      responseFormat,
+      reasoningEffort: parseThinkingEffort(cfg),
+      webSearch: webSearch || undefined,
       maxTokens: num(pick(cfg, "maxOutputTokens", "max_output_tokens")),
       temperature: num(cfg.temperature),
       topP: num(pick(cfg, "topP", "top_p")),
@@ -282,7 +330,7 @@ export const geminiCodec: Codec = {
     };
   },
 
-  buildRequest(ir, _model) {
+  buildRequest(ir, model) {
     const toolNames = new Map<string, string>();
     const contents = mergeAdjacent(ir.messages)
       .map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: buildParts(m.content, toolNames) }))
@@ -292,16 +340,15 @@ export const geminiCodec: Codec = {
     const sysParts = buildParts(ir.system, toolNames);
     if (sysParts.length) out.systemInstruction = { parts: sysParts };
 
+    const toolsOut: Obj[] = [];
     if (ir.tools.length) {
-      out.tools = [
-        {
-          functionDeclarations: ir.tools.map((t) => ({
-            name: t.name,
-            ...(t.description ? { description: t.description } : {}),
-            parameters: sanitizeSchema(t.inputSchema),
-          })),
-        },
-      ];
+      toolsOut.push({
+        functionDeclarations: ir.tools.map((t) => ({
+          name: t.name,
+          ...(t.description ? { description: t.description } : {}),
+          parameters: sanitizeSchema(t.inputSchema),
+        })),
+      });
       const c = ir.toolChoice;
       if (c) {
         const fcc: Obj =
@@ -315,12 +362,23 @@ export const geminiCodec: Codec = {
         out.toolConfig = { functionCallingConfig: fcc };
       }
     }
+    if (ir.webSearch) toolsOut.push({ googleSearch: {} });
+    if (toolsOut.length) out.tools = toolsOut;
 
     const genCfg: Obj = {};
     if (ir.maxTokens !== undefined) genCfg.maxOutputTokens = ir.maxTokens;
     if (ir.temperature !== undefined) genCfg.temperature = ir.temperature;
     if (ir.topP !== undefined) genCfg.topP = ir.topP;
     if (ir.stopSequences.length) genCfg.stopSequences = ir.stopSequences;
+    if (ir.responseFormat) {
+      genCfg.responseMimeType = "application/json";
+      if (ir.responseFormat.type === "json_schema") {
+        genCfg.responseJsonSchema = ir.responseFormat.schema;
+      }
+    }
+    if (ir.reasoningEffort) {
+      genCfg.thinkingConfig = buildThinkingConfig(ir.reasoningEffort, model);
+    }
     if (Object.keys(genCfg).length) out.generationConfig = genCfg;
 
     return out;

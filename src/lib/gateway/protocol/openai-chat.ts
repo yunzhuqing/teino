@@ -11,13 +11,14 @@ import {
   UnsupportedFieldError,
   type IrMessage,
   type IrPart,
+  type IrResponseFormat,
   type IrStopReason,
   type IrToolChoice,
   type IrUsage,
   type Obj,
 } from "../ir";
 import type { SseEvent } from "../sse";
-import { imageFromUrl, imageToUrl, parseJson, sse, UpstreamStreamError, type Codec } from "./shared";
+import { fileFromData, fileToDataUrl, imageFromUrl, imageToUrl, parseJson, parseReasoningEffort, sse, UpstreamStreamError, type Codec } from "./shared";
 
 /** 存在即不支持（会改变输出语义，IR 无法表达） */
 const UNSUPPORTED = ["logit_bias", "top_logprobs", "audio", "prediction", "web_search_options", "functions", "function_call"];
@@ -27,9 +28,33 @@ function rejectUnsupported(body: Obj) {
   if (body.logprobs === true) throw new UnsupportedFieldError("logprobs");
   if ((num(body.n) ?? 1) > 1) throw new UnsupportedFieldError("n", "仅支持 n=1");
   for (const f of ["presence_penalty", "frequency_penalty"]) if ((num(body[f]) ?? 0) !== 0) throw new UnsupportedFieldError(f);
-  if (isObj(body.response_format) && body.response_format.type !== "text") throw new UnsupportedFieldError("response_format");
+  if (
+    isObj(body.response_format) &&
+    body.response_format.type !== "text" &&
+    body.response_format.type !== "json_object" &&
+    body.response_format.type !== "json_schema"
+  ) {
+    throw new UnsupportedFieldError("response_format");
+  }
   const modalities = asArray(body.modalities);
   if (modalities.some((m) => m !== "text")) throw new UnsupportedFieldError("modalities");
+}
+
+function parseResponseFormat(v: unknown): IrResponseFormat | undefined {
+  if (!isObj(v)) return undefined;
+  if (v.type === "json_object") return { type: "json_object" };
+  if (v.type === "json_schema" && isObj(v.json_schema)) {
+    const js = v.json_schema;
+    if (!isObj(js.schema)) throw new InvalidRequestError("response_format.json_schema.schema 必须是对象");
+    return {
+      type: "json_schema",
+      name: str(js.name) ?? "response",
+      description: str(js.description),
+      schema: js.schema,
+      strict: typeof js.strict === "boolean" ? js.strict : undefined,
+    };
+  }
+  return undefined;
 }
 
 function parseUserContent(content: unknown, where: string): IrPart[] {
@@ -42,6 +67,11 @@ function parseUserContent(content: unknown, where: string): IrPart[] {
       const url = isObj(p.image_url) ? str(p.image_url.url) : str(p.image_url);
       if (!url) throw new InvalidRequestError(`${where}.image_url.url 缺失`);
       out.push({ type: "image", source: imageFromUrl(url) });
+    } else if (p.type === "file" && isObj(p.file)) {
+      const data = str(p.file.file_data);
+      const filename = str(p.file.filename);
+      if (!data) throw new UnsupportedFieldError(`${where}.file.file_id`, "仅支持 file_data");
+      out.push({ type: "file", source: fileFromData(data, filename), filename });
     } else if (p.type === "refusal") out.push({ type: "text", text: str(p.refusal) ?? "" });
     else throw new UnsupportedFieldError(`${where} 中的 ${String(p.type)} 内容`);
   }
@@ -101,6 +131,10 @@ function buildUserParts(parts: IrPart[]): string | Obj[] {
   return parts.flatMap((p): Obj[] => {
     if (p.type === "text") return [{ type: "text", text: p.text }];
     if (p.type === "image") return [{ type: "image_url", image_url: { url: imageToUrl(p.source) } }];
+    if (p.type === "file") {
+      if (p.source.type !== "base64") throw new UnsupportedFieldError("input_file.file_url", "Chat Completions 仅支持 base64 文件输入");
+      return [{ type: "file", file: { file_data: fileToDataUrl(p.source), ...(p.filename ? { filename: p.filename } : {}) } }];
+    }
     return [];
   });
 }
@@ -125,9 +159,9 @@ function buildMessages(ir: { system: IrPart[]; messages: IrMessage[] }): Obj[] {
     for (const p of m.content) {
       if (p.type === "tool_result") {
         out.push({ role: "tool", tool_call_id: p.toolUseId, content: textOf(p.content) });
-        // tool 消息只能是文本，图片挪到后续 user 消息
-        rest.push(...p.content.filter((c) => c.type === "image"));
-      } else if (p.type === "text" || p.type === "image") rest.push(p);
+        // tool 消息只能是文本，图片/文件挪到后续 user 消息
+        rest.push(...p.content.filter((c) => c.type === "image" || c.type === "file"));
+      } else if (p.type === "text" || p.type === "image" || p.type === "file") rest.push(p);
     }
     if (rest.length) out.push({ role: "user", content: buildUserParts(rest) });
   }
@@ -182,6 +216,7 @@ export const openaiChatCodec: Codec = {
         name: str(t.function.name) ?? "",
         description: str(t.function.description),
         inputSchema: isObj(t.function.parameters) ? t.function.parameters : { type: "object", properties: {} },
+        strict: typeof t.function.strict === "boolean" ? t.function.strict : undefined,
       };
     });
 
@@ -191,6 +226,9 @@ export const openaiChatCodec: Codec = {
       messages,
       tools,
       toolChoice: parseToolChoice(body.tool_choice),
+      parallelToolCalls: typeof body.parallel_tool_calls === "boolean" ? body.parallel_tool_calls : undefined,
+      responseFormat: parseResponseFormat(body.response_format),
+      reasoningEffort: parseReasoningEffort(body.reasoning_effort),
       maxTokens: num(body.max_completion_tokens) ?? num(body.max_tokens),
       temperature: num(body.temperature),
       topP: num(body.top_p),
@@ -200,11 +238,38 @@ export const openaiChatCodec: Codec = {
   },
 
   buildRequest(ir, model) {
+    if (ir.webSearch) throw new UnsupportedFieldError("tools.web_search", "Chat Completions 上游不支持通用联网搜索工具");
     const out: Obj = { model, messages: buildMessages(ir) };
     if (ir.tools.length) {
-      out.tools = ir.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
+      out.tools = ir.tools.map((t) => ({
+        type: "function",
+        function: {
+          name: t.name,
+          ...(t.description ? { description: t.description } : {}),
+          parameters: t.inputSchema,
+          ...(t.strict !== undefined ? { strict: t.strict } : {}),
+        },
+      }));
       const c = ir.toolChoice;
       if (c) out.tool_choice = c.type === "tool" ? { type: "function", function: { name: c.name } } : c.type;
+    }
+    if (ir.parallelToolCalls !== undefined) out.parallel_tool_calls = ir.parallelToolCalls;
+    if (ir.responseFormat) {
+      out.response_format =
+        ir.responseFormat.type === "json_object"
+          ? { type: "json_object" }
+          : {
+              type: "json_schema",
+              json_schema: {
+                name: ir.responseFormat.name,
+                ...(ir.responseFormat.description ? { description: ir.responseFormat.description } : {}),
+                schema: ir.responseFormat.schema,
+                ...(ir.responseFormat.strict !== undefined ? { strict: ir.responseFormat.strict } : {}),
+              },
+            };
+    }
+    if (ir.reasoningEffort) {
+      out.reasoning_effort = ir.reasoningEffort === "max" ? "high" : ir.reasoningEffort;
     }
     if (ir.maxTokens !== undefined) out.max_tokens = ir.maxTokens;
     if (ir.temperature !== undefined) out.temperature = ir.temperature;

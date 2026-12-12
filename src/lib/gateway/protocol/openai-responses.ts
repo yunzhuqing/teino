@@ -11,17 +11,20 @@ import {
   UnsupportedFieldError,
   type IrMessage,
   type IrPart,
+  type IrResponseFormat,
   type IrStopReason,
+  type IrTool,
   type IrToolChoice,
   type IrUsage,
   type Obj,
 } from "../ir";
-import { imageFromUrl, imageToUrl, parseJson, sse, UpstreamStreamError, type Codec } from "./shared";
+import { fileFromData, fileToDataUrl, imageFromUrl, imageToUrl, parseJson, parseReasoningEffort, sse, UpstreamStreamError, type Codec } from "./shared";
 
 /** 依赖 OpenAI 服务端状态或专有能力，跨协议无法实现 */
 const UNSUPPORTED = ["previous_response_id", "conversation", "prompt", "top_logprobs", "max_tool_calls"];
 /** include 中允许出现的项（推理内容跨协议本就丢弃，请求它无害） */
 const HARMLESS_INCLUDE = new Set(["reasoning.encrypted_content"]);
+const WEB_SEARCH_TYPES = new Set(["web_search", "web_search_preview", "web_search_preview_2025_03_11"]);
 
 function rejectUnsupported(body: Obj) {
   for (const f of UNSUPPORTED) if (present(body, f)) throw new UnsupportedFieldError(f);
@@ -31,7 +34,26 @@ function rejectUnsupported(body: Obj) {
   const include = asArray(body.include).find((i) => !HARMLESS_INCLUDE.has(String(i)));
   if (include !== undefined) throw new UnsupportedFieldError(`include: ${String(include)}`);
   const format = isObj(body.text) && isObj(body.text.format) ? body.text.format.type : undefined;
-  if (format !== undefined && format !== "text") throw new UnsupportedFieldError("text.format", `type=${String(format)}`);
+  if (format !== undefined && format !== "text" && format !== "json_object" && format !== "json_schema") {
+    throw new UnsupportedFieldError("text.format", `type=${String(format)}`);
+  }
+}
+
+function parseResponseFormat(text: unknown): IrResponseFormat | undefined {
+  if (!isObj(text) || !isObj(text.format)) return undefined;
+  const f = text.format;
+  if (f.type === "json_object") return { type: "json_object" };
+  if (f.type === "json_schema") {
+    if (!isObj(f.schema)) throw new InvalidRequestError("text.format.schema 必须是对象");
+    return {
+      type: "json_schema",
+      name: str(f.name) ?? "response",
+      description: str(f.description),
+      schema: f.schema,
+      strict: typeof f.strict === "boolean" ? f.strict : undefined,
+    };
+  }
+  return undefined;
 }
 
 function parseContent(content: unknown, where: string): IrPart[] {
@@ -53,6 +75,15 @@ function parseContent(content: unknown, where: string): IrPart[] {
         out.push({ type: "image", source: imageFromUrl(url) });
         break;
       }
+      case "input_file": {
+        const filename = str(p.filename);
+        const fileData = str(p.file_data);
+        const fileUrl = str(p.file_url);
+        if (fileData) out.push({ type: "file", source: fileFromData(fileData, filename), filename });
+        else if (fileUrl) out.push({ type: "file", source: { type: "url", url: fileUrl }, filename });
+        else throw new UnsupportedFieldError(`${where}.input_file.file_id`, "仅支持 file_data 或 file_url");
+        break;
+      }
       default:
         throw new UnsupportedFieldError(`${where} 中的 ${String(p.type)} 内容`);
     }
@@ -60,11 +91,73 @@ function parseContent(content: unknown, where: string): IrPart[] {
   return out;
 }
 
-function parseToolChoice(v: unknown): IrToolChoice | undefined {
-  if (v === "auto" || v === "none" || v === "required") return { type: v };
-  if (isObj(v) && v.type === "function") return { type: "tool", name: str(v.name) ?? "" };
-  if (isObj(v)) throw new UnsupportedFieldError(`tool_choice.type=${String(v.type)}`);
-  return undefined;
+function parseToolChoice(v: unknown): { choice?: IrToolChoice; allowedNames?: Set<string> } {
+  if (v === "auto" || v === "none" || v === "required") return { choice: { type: v } };
+  if (!isObj(v)) return {};
+  if (v.type === "function" || v.type === "custom") {
+    return { choice: { type: "tool", name: qualifyToolName(str(v.namespace), str(v.name) ?? "") } };
+  }
+  if (v.type === "allowed_tools") {
+    const mode = v.mode === "required" ? "required" : "auto";
+    const allowedNames = new Set<string>();
+    for (const item of asArray(v.tools)) {
+      if (!isObj(item)) continue;
+      if (item.type === "function" || item.type === "custom") {
+        const q = qualifyToolName(str(item.namespace), str(item.name) ?? "");
+        if (q) allowedNames.add(q);
+      } else {
+        throw new UnsupportedFieldError(`tool_choice.allowed_tools 中的 ${String(item.type)}`);
+      }
+    }
+    return { choice: { type: mode }, allowedNames };
+  }
+  throw new UnsupportedFieldError(`tool_choice.type=${String(v.type)}`);
+}
+
+/** 将 Responses 的 namespace 工具名扁平化为跨协议合法的函数名 */
+function qualifyToolName(namespace: string | undefined, name: string): string {
+  if (!namespace) return name;
+  const safeNs = namespace.replace(/[^a-zA-Z0-9_-]/g, "_");
+  return `${safeNs}__${name}`;
+}
+
+interface ToolOrigin {
+  name: string;
+  namespace?: string;
+  custom?: boolean;
+}
+
+/** 从客户端原始请求 tools 构建「扁平函数名 → 原始元数据」反查表，响应时还原 namespace / custom */
+function buildToolOriginMap(rawTools: unknown): Map<string, ToolOrigin> {
+  const map = new Map<string, ToolOrigin>();
+  for (const t of asArray(rawTools)) {
+    if (!isObj(t)) continue;
+    if (t.type === "custom") {
+      const name = str(t.name) ?? "";
+      if (name) map.set(name, { name, custom: true });
+    } else if (t.type === "namespace") {
+      const ns = str(t.name) ?? "";
+      if (!ns) continue;
+      for (const child of asArray(t.tools)) {
+        if (!isObj(child) || (child.type !== "function" && child.type !== "custom")) continue;
+        const name = str(child.name) ?? "";
+        if (name) map.set(qualifyToolName(ns, name), { name, namespace: ns, custom: child.type === "custom" });
+      }
+    }
+  }
+  return map;
+}
+
+const CUSTOM_TOOL_SCHEMA: Obj = {
+  type: "object",
+  properties: { input: { type: "string", description: "Raw input string for the custom tool" } },
+  required: ["input"],
+};
+
+function customInputToString(input: unknown): string {
+  if (typeof input === "string") return input;
+  if (isObj(input) && typeof input.input === "string") return input.input;
+  return JSON.stringify(input ?? {});
 }
 
 /** 与 Chat Completions 同理：Responses 的 input_tokens 包含命中缓存的部分，需减出单独计数 */
@@ -104,8 +197,12 @@ function messageItem(id: string, text: string, status = "completed") {
   return { id, type: "message", status, role: "assistant", content: [{ type: "output_text", text, annotations: [] }] };
 }
 
-function functionCallItem(id: string, callId: string, name: string, args: string, status = "completed") {
-  return { id, type: "function_call", status, call_id: callId, name, arguments: args };
+function functionCallItem(id: string, callId: string, name: string, args: string, status = "completed", namespace?: string) {
+  return { id, type: "function_call", status, call_id: callId, name, ...(namespace ? { namespace } : {}), arguments: args };
+}
+
+function customToolCallItem(id: string, callId: string, name: string, input: string, status = "completed", namespace?: string) {
+  return { id, type: "custom_tool_call", status, call_id: callId, name, ...(namespace ? { namespace } : {}), input };
 }
 
 function responseObject(o: { id: string; model: string; status: string; output: Obj[]; usage: IrUsage | null; stop?: IrStopReason }) {
@@ -153,13 +250,27 @@ export const openaiResponsesCodec: Codec = {
               {
                 type: "tool_use",
                 id: str(item.call_id) ?? genId("call"),
-                name: str(item.name) ?? "",
+                name: qualifyToolName(str(item.namespace), str(item.name) ?? ""),
                 input: parseToolArguments(item.arguments, `${where}.arguments`),
               },
             ],
           });
           break;
+        case "custom_tool_call":
+          messages.push({
+            role: "assistant",
+            content: [
+              {
+                type: "tool_use",
+                id: str(item.call_id) ?? genId("call"),
+                name: qualifyToolName(str(item.namespace), str(item.name) ?? ""),
+                input: { input: str(item.input) ?? "" },
+              },
+            ],
+          });
+          break;
         case "function_call_output":
+        case "custom_tool_call_output":
           messages.push({
             role: "user",
             content: [{ type: "tool_result", toolUseId: str(item.call_id) ?? "", content: parseContent(item.output ?? "", where) }],
@@ -172,20 +283,58 @@ export const openaiResponsesCodec: Codec = {
       }
     });
 
-    const tools = asArray(body.tools).map((t) => {
-      if (!isObj(t) || t.type !== "function") throw new UnsupportedFieldError(`内置工具 ${isObj(t) ? String(t.type) : "非法"}`);
-      return {
-        name: str(t.name) ?? "",
-        description: str(t.description),
-        inputSchema: isObj(t.parameters) ? t.parameters : { type: "object", properties: {} },
-      };
-    });
+    const parsedTools: IrTool[] = [];
+    let webSearch = false;
+    for (const t of asArray(body.tools)) {
+      if (!isObj(t)) throw new UnsupportedFieldError("内置工具 非法");
+      if (t.type === "function") {
+        parsedTools.push({
+          name: str(t.name) ?? "",
+          description: str(t.description),
+          inputSchema: isObj(t.parameters) ? t.parameters : { type: "object", properties: {} },
+          strict: typeof t.strict === "boolean" ? t.strict : undefined,
+        });
+      } else if (t.type === "custom") {
+        parsedTools.push({
+          name: str(t.name) ?? "",
+          description: str(t.description),
+          inputSchema: CUSTOM_TOOL_SCHEMA,
+        });
+      } else if (t.type === "namespace") {
+        const ns = str(t.name) ?? "";
+        const nsDesc = str(t.description);
+        for (const child of asArray(t.tools)) {
+          if (!isObj(child) || (child.type !== "function" && child.type !== "custom")) {
+            throw new UnsupportedFieldError(`内置工具 namespace.${isObj(child) ? String(child.type) : "非法"}`);
+          }
+          parsedTools.push({
+            name: qualifyToolName(ns || undefined, str(child.name) ?? ""),
+            description: str(child.description) ?? nsDesc,
+            inputSchema:
+              child.type === "custom" ? CUSTOM_TOOL_SCHEMA : isObj(child.parameters) ? child.parameters : { type: "object", properties: {} },
+            strict: typeof child.strict === "boolean" ? child.strict : undefined,
+          });
+        }
+      } else if (typeof t.type === "string" && WEB_SEARCH_TYPES.has(t.type)) {
+        webSearch = true;
+      } else {
+        throw new UnsupportedFieldError(`内置工具 ${String(t.type)}`);
+      }
+    }
+
+    const { choice: toolChoice, allowedNames } = parseToolChoice(body.tool_choice);
+    const tools = allowedNames ? parsedTools.filter((t) => allowedNames.has(t.name)) : parsedTools;
+    const reasoningEffort = isObj(body.reasoning) ? parseReasoningEffort(body.reasoning.effort) : undefined;
 
     return {
       system,
       messages,
       tools,
-      toolChoice: parseToolChoice(body.tool_choice),
+      toolChoice,
+      parallelToolCalls: typeof body.parallel_tool_calls === "boolean" ? body.parallel_tool_calls : undefined,
+      responseFormat: parseResponseFormat(body.text),
+      reasoningEffort,
+      webSearch: webSearch || undefined,
       maxTokens: num(body.max_output_tokens),
       temperature: num(body.temperature),
       topP: num(body.top_p),
@@ -206,12 +355,33 @@ export const openaiResponsesCodec: Codec = {
       for (const p of m.content) {
         if (p.type === "text") buf.push({ type: m.role === "user" ? "input_text" : "output_text", text: p.text });
         else if (p.type === "image") buf.push({ type: "input_image", image_url: imageToUrl(p.source) });
-        else if (p.type === "tool_use") {
+        else if (p.type === "file") {
+          buf.push(
+            p.source.type === "base64"
+              ? { type: "input_file", file_data: fileToDataUrl(p.source), ...(p.filename ? { filename: p.filename } : {}) }
+              : { type: "input_file", file_url: p.source.url, ...(p.filename ? { filename: p.filename } : {}) },
+          );
+        } else if (p.type === "tool_use") {
           flush();
           input.push({ type: "function_call", call_id: p.id, name: p.name, arguments: JSON.stringify(p.input ?? {}) });
         } else if (p.type === "tool_result") {
           flush();
-          input.push({ type: "function_call_output", call_id: p.toolUseId, output: textOf(p.content) });
+          const hasMedia = p.content.some((c) => c.type === "image" || c.type === "file");
+          const output = hasMedia
+            ? p.content.flatMap((c): Obj[] => {
+                if (c.type === "text") return [{ type: "input_text", text: c.text }];
+                if (c.type === "image") return [{ type: "input_image", image_url: imageToUrl(c.source) }];
+                if (c.type === "file") {
+                  return [
+                    c.source.type === "base64"
+                      ? { type: "input_file", file_data: fileToDataUrl(c.source), ...(c.filename ? { filename: c.filename } : {}) }
+                      : { type: "input_file", file_url: c.source.url, ...(c.filename ? { filename: c.filename } : {}) },
+                  ];
+                }
+                return [];
+              })
+            : textOf(p.content);
+          input.push({ type: "function_call_output", call_id: p.toolUseId, output });
         }
       }
       flush();
@@ -220,10 +390,37 @@ export const openaiResponsesCodec: Codec = {
     const out: Obj = { model, input, store: false };
     const instructions = textOf(ir.system);
     if (instructions) out.instructions = instructions;
-    if (ir.tools.length) {
-      out.tools = ir.tools.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.inputSchema }));
+
+    const outTools: Obj[] = ir.tools.map((t) => ({
+      type: "function",
+      name: t.name,
+      ...(t.description ? { description: t.description } : {}),
+      parameters: t.inputSchema,
+      ...(t.strict !== undefined ? { strict: t.strict } : {}),
+    }));
+    if (ir.webSearch) outTools.push({ type: "web_search_preview" });
+    if (outTools.length) {
+      out.tools = outTools;
       const c = ir.toolChoice;
       if (c) out.tool_choice = c.type === "tool" ? { type: "function", name: c.name } : c.type;
+    }
+    if (ir.parallelToolCalls !== undefined) out.parallel_tool_calls = ir.parallelToolCalls;
+    if (ir.responseFormat) {
+      out.text = {
+        format:
+          ir.responseFormat.type === "json_object"
+            ? { type: "json_object" }
+            : {
+                type: "json_schema",
+                name: ir.responseFormat.name,
+                ...(ir.responseFormat.description ? { description: ir.responseFormat.description } : {}),
+                schema: ir.responseFormat.schema,
+                ...(ir.responseFormat.strict !== undefined ? { strict: ir.responseFormat.strict } : {}),
+              },
+      };
+    }
+    if (ir.reasoningEffort) {
+      out.reasoning = { effort: ir.reasoningEffort === "max" ? "xhigh" : ir.reasoningEffort };
     }
     if (ir.maxTokens !== undefined) out.max_output_tokens = ir.maxTokens;
     if (ir.temperature !== undefined) out.temperature = ir.temperature;
@@ -242,8 +439,15 @@ export const openaiResponsesCodec: Codec = {
         content.push({
           type: "tool_use",
           id: str(item.call_id) ?? genId("call"),
-          name: str(item.name) ?? "",
+          name: qualifyToolName(str(item.namespace), str(item.name) ?? ""),
           input: parseToolArguments(item.arguments, "output.function_call.arguments"),
+        });
+      else if (item.type === "custom_tool_call")
+        content.push({
+          type: "tool_use",
+          id: str(item.call_id) ?? genId("call"),
+          name: qualifyToolName(str(item.namespace), str(item.name) ?? ""),
+          input: { input: str(item.input) ?? "" },
         });
       else if (item.type === "reasoning") {
         const text = asArray(item.summary).map((s) => (isObj(s) ? (str(s.text) ?? "") : "")).join("\n");
@@ -260,11 +464,19 @@ export const openaiResponsesCodec: Codec = {
   },
 
   buildResponse(ir, ctx) {
+    const origins = buildToolOriginMap(ctx.request.tools);
     const output: Obj[] = [];
     const text = textOf(ir.content);
     if (text) output.push(messageItem(genId("msg"), text));
     for (const p of ir.content) {
-      if (p.type === "tool_use") output.push(functionCallItem(genId("fc"), p.id, p.name, JSON.stringify(p.input ?? {})));
+      if (p.type === "tool_use") {
+        const origin = origins.get(p.name);
+        if (origin?.custom) {
+          output.push(customToolCallItem(genId("ctc"), p.id, origin.name, customInputToString(p.input), "completed", origin.namespace));
+        } else {
+          output.push(functionCallItem(genId("fc"), p.id, origin?.name ?? p.name, JSON.stringify(p.input ?? {}), "completed", origin?.namespace));
+        }
+      }
     }
     return responseObject({
       id: genId("resp"),
@@ -309,7 +521,12 @@ export const openaiResponsesCodec: Codec = {
           const item = isObj(d.item) ? d.item : {};
           if (item.type === "function_call") {
             sawTool = true;
-            yield* openBlock(`${out}`, "tool", { type: "tool_use", id: str(item.call_id) ?? genId("call"), name: str(item.name) ?? "", input: {} });
+            yield* openBlock(`${out}`, "tool", {
+              type: "tool_use",
+              id: str(item.call_id) ?? genId("call"),
+              name: qualifyToolName(str(item.namespace), str(item.name) ?? ""),
+              input: {},
+            });
           }
           break;
         }
@@ -359,11 +576,15 @@ export const openaiResponsesCodec: Codec = {
 
   async *encodeStream(events, ctx) {
     const respId = genId("resp");
+    const origins = buildToolOriginMap(ctx.request.tools);
     let seq = 0;
     const emit = (type: string, payload: Obj) => sse({ type, sequence_number: seq++, ...payload }, type);
 
     const output: Obj[] = [];
-    const blocks = new Map<number, { outputIndex: number; itemId: string; kind: "text" | "tool"; buf: string; callId: string; name: string }>();
+    const blocks = new Map<
+      number,
+      { outputIndex: number; itemId: string; kind: "text" | "tool"; buf: string; callId: string; name: string; namespace?: string; custom?: boolean }
+    >();
     let stopReason: IrStopReason = "end_turn";
     const usage: IrUsage = {};
 
@@ -380,9 +601,18 @@ export const openaiResponsesCodec: Codec = {
           const outputIndex = output.length;
           output.push({}); // 占位，block_stop 时填入完成态
           if (ev.part.type === "tool_use") {
-            const b = { outputIndex, itemId: genId("fc"), kind: "tool" as const, buf: "", callId: ev.part.id, name: ev.part.name };
+            const origin = origins.get(ev.part.name);
+            const name = origin?.name ?? ev.part.name;
+            const namespace = origin?.namespace;
+            const custom = origin?.custom;
+            const b = { outputIndex, itemId: genId(custom ? "ctc" : "fc"), kind: "tool" as const, buf: "", callId: ev.part.id, name, namespace, custom };
             blocks.set(ev.index, b);
-            yield emit("response.output_item.added", { output_index: outputIndex, item: functionCallItem(b.itemId, b.callId, b.name, "", "in_progress") });
+            yield emit("response.output_item.added", {
+              output_index: outputIndex,
+              item: custom
+                ? customToolCallItem(b.itemId, b.callId, b.name, "", "in_progress", b.namespace)
+                : functionCallItem(b.itemId, b.callId, b.name, "", "in_progress", b.namespace),
+            });
           } else {
             const b = { outputIndex, itemId: genId("msg"), kind: "text" as const, buf: "", callId: "", name: "" };
             blocks.set(ev.index, b);
@@ -410,7 +640,9 @@ export const openaiResponsesCodec: Codec = {
           const b = blocks.get(ev.index);
           if (!b) break;
           b.buf += ev.partialJson;
-          yield emit("response.function_call_arguments.delta", { item_id: b.itemId, output_index: b.outputIndex, delta: ev.partialJson });
+          if (!b.custom) {
+            yield emit("response.function_call_arguments.delta", { item_id: b.itemId, output_index: b.outputIndex, delta: ev.partialJson });
+          }
           break;
         }
         case "block_stop": {
@@ -418,8 +650,19 @@ export const openaiResponsesCodec: Codec = {
           if (!b) break;
           if (b.kind === "tool") {
             const args = b.buf || "{}";
-            yield emit("response.function_call_arguments.done", { item_id: b.itemId, output_index: b.outputIndex, arguments: args });
-            output[b.outputIndex] = functionCallItem(b.itemId, b.callId, b.name, args);
+            if (b.custom) {
+              let inputStr = args;
+              try {
+                inputStr = customInputToString(JSON.parse(args));
+              } catch {
+                // 非 JSON 时直接透传
+              }
+              yield emit("response.custom_tool_call_input.done", { item_id: b.itemId, output_index: b.outputIndex, input: inputStr });
+              output[b.outputIndex] = customToolCallItem(b.itemId, b.callId, b.name, inputStr, "completed", b.namespace);
+            } else {
+              yield emit("response.function_call_arguments.done", { item_id: b.itemId, output_index: b.outputIndex, arguments: args });
+              output[b.outputIndex] = functionCallItem(b.itemId, b.callId, b.name, args, "completed", b.namespace);
+            }
           } else {
             const part = { type: "output_text", text: b.buf, annotations: [] };
             yield emit("response.output_text.done", { item_id: b.itemId, output_index: b.outputIndex, content_index: 0, text: b.buf, logprobs: [] });
