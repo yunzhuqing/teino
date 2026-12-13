@@ -1,8 +1,10 @@
 import "server-only";
 import { after } from "next/server";
 import { BILLING_ENABLED, estimateCredits, settleRequest } from "../billing/settle";
+import { extractImageFacts } from "../billing/facts";
 import { formatCredit, parseCredit } from "../billing/money";
 import { selectPeriod } from "../billing/pricing";
+import type { UsageMetrics } from "../billing/rules";
 import { sha256 } from "../crypto";
 import type { ApiType } from "../db/schema";
 import { callUpstream, errorResponse, extractKey, parseJsonObject, pickHeaders } from "./http";
@@ -132,7 +134,10 @@ export async function handleImageRequest(
   const finish = async (status: number, usage: Usage = {}, imageCount = 0) => {
     const requestLogId = await writeLog({
       ...log,
-      ...usage,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      cacheReadTokens: usage.cacheReadTokens,
+      cacheWriteTokens: usage.cacheWriteTokens,
       imageCount,
       status,
       latencyMs: Date.now() - started,
@@ -140,6 +145,19 @@ export async function handleImageRequest(
     });
     // 只有成功转发到某个上游的请求才计费：4xx/5xx 没有被服务，不应扣费
     if (!chargedTarget || status >= 400) return;
+    const period = selectPeriod(periods, new Date());
+    const facts = extractImageFacts({ operation, body, form, priorityTier, period, outputImages: imageCount });
+    const metrics: UsageMetrics = {
+      input_tokens: usage.inputTokens ?? 0,
+      output_tokens: usage.outputTokens ?? 0,
+      cache_read_tokens: usage.cacheReadTokens ?? 0,
+      cache_write_tokens: usage.cacheWriteTokens ?? 0,
+      ...(usage.inputTextTokens !== undefined ? { input_text_tokens: usage.inputTextTokens } : {}),
+      ...(usage.inputImageTokens !== undefined ? { input_image_tokens: usage.inputImageTokens } : {}),
+      ...(usage.outputImageTokens !== undefined ? { output_image_tokens: usage.outputImageTokens } : {}),
+      ...(facts.inputImages ? { input_images: facts.inputImages } : {}),
+      output_images: imageCount,
+    };
     await settleRequest({
       apiKeyId: caller.apiKeyId,
       userId: caller.userId,
@@ -150,6 +168,8 @@ export async function handleImageRequest(
       cacheReadTokens: usage.cacheReadTokens ?? 0,
       cacheWriteTokens: usage.cacheWriteTokens ?? 0,
       imageCount,
+      facts,
+      metrics,
       priorityTier,
       periods,
       currencies,
@@ -167,11 +187,18 @@ export async function handleImageRequest(
   if (BILLING_ENABLED) {
     const target = plan[0];
     const period = selectPeriod(periods, new Date());
+    const preFacts = extractImageFacts({ operation, body, form, priorityTier, period, outputImages: requestedImages });
+    const preMetrics: UsageMetrics = {
+      ...(preFacts.inputImages ? { input_images: preFacts.inputImages } : {}),
+      output_images: requestedImages,
+    };
     const estimated = estimateCredits({
       target: toBillingTarget(target),
       inputTokens: 0,
       outputTokens: 0,
       imageCount: requestedImages,
+      facts: preFacts,
+      metrics: preMetrics,
       priorityTier,
       period,
       currencies,

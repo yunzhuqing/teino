@@ -12,14 +12,20 @@ interface Props {
   triggerLabel?: string;
   action: FormAction;
   submitLabel?: string;
+  /** 校验失败后保留输入，成功关闭后再次打开会重新挂载。 */
+  preserveDraft?: boolean;
   /** 表单内容；每次打开都会重新挂载以重置状态 */
   children: ReactNode;
   wide?: boolean;
+  /** 弹窗宽度：md (512px) / lg (672px) / xl (896px) */
+  size?: "md" | "lg" | "xl";
 }
 
-export function FormDialog({ title, description, trigger, triggerClassName = "btn-primary", triggerLabel, action, submitLabel = "保存", children, wide }: Props) {
+export function FormDialog({ title, description, trigger, triggerClassName = "btn-primary", triggerLabel, action, submitLabel = "保存", children, wide, size, preserveDraft }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [openCount, setOpenCount] = useState(0);
+  const resolvedSize = size ?? (wide ? "lg" : "md");
+  const widthClass = resolvedSize === "xl" ? "max-w-4xl" : resolvedSize === "lg" ? "max-w-2xl" : "max-w-lg";
 
   const open = () => {
     setOpenCount((n) => n + 1);
@@ -34,13 +40,13 @@ export function FormDialog({ title, description, trigger, triggerClassName = "bt
       </button>
       <dialog
         ref={dialogRef}
-        className={`glass-strong m-auto w-[calc(100%-2rem)] p-0 text-zinc-900 ${wide ? "max-w-2xl" : "max-w-lg"}`}
+        className={`glass-strong m-auto w-[calc(100%-2rem)] p-0 text-zinc-900 ${widthClass}`}
         onClick={(e) => {
           if (e.target === e.currentTarget) close();
         }}
       >
         {openCount > 0 ? (
-          <DialogBody key={openCount} title={title} description={description} action={action} submitLabel={submitLabel} onClose={close}>
+          <DialogBody key={openCount} title={title} description={description} action={action} submitLabel={submitLabel} tall={resolvedSize === "xl"} preserveDraft={preserveDraft} onClose={close}>
             {children}
           </DialogBody>
         ) : null}
@@ -54,6 +60,8 @@ function DialogBody({
   description,
   action,
   submitLabel,
+  tall,
+  preserveDraft,
   onClose,
   children,
 }: {
@@ -61,6 +69,8 @@ function DialogBody({
   description?: string;
   action: FormAction;
   submitLabel: string;
+  tall?: boolean;
+  preserveDraft?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -87,18 +97,18 @@ function DialogBody({
   }
 
   return (
-    <form action={formAction}>
+    <form action={formAction} onReset={preserveDraft ? (event) => event.preventDefault() : undefined} className={tall ? "flex max-h-[calc(100dvh-3rem)] flex-col" : undefined}>
       <div className="flex items-start justify-between gap-4 border-b border-zinc-900/10 px-6 py-4">
         <div>
-          <h2 className="text-base font-semibold">{title}</h2>
+          <h2 className="break-all text-base font-semibold">{title}</h2>
           {description ? <p className="mt-0.5 text-xs text-zinc-500">{description}</p> : null}
         </div>
         <button type="button" onClick={onClose} className="btn-icon -mr-2" aria-label="关闭">
           <X className="size-4" />
         </button>
       </div>
-      <div className="max-h-[65vh] space-y-4 overflow-y-auto px-6 py-5">{children}</div>
-      <div className="flex items-center justify-end gap-3 border-t border-zinc-900/10 px-6 py-4">
+      <div className={`${tall ? "min-h-0 max-h-[78dvh] max-sm:px-3" : "max-h-[65vh]"} space-y-4 overflow-y-auto px-6 py-5`}>{children}</div>
+      <div className="flex shrink-0 items-center justify-end gap-3 border-t border-zinc-900/10 px-6 py-4">
         {state.error ? <p className="mr-auto text-sm text-rose-600">{state.error}</p> : null}
         <button type="button" className="btn-ghost" onClick={onClose}>
           取消

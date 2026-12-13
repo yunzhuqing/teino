@@ -227,7 +227,7 @@ test("Gemini：mergeUsage 解析 usageMetadata（含缓存与思考 token）及�
       thoughtsTokenCount: 20,
     },
   });
-  assert.deepEqual(u, { inputTokens: 600, outputTokens: 100, cacheReadTokens: 400, imageCount: 1 });
+  assert.deepEqual(u, { inputTokens: 600, outputTokens: 100, outputReasoningTokens: 20, cacheReadTokens: 400, imageCount: 1 });
   assert.equal(countGeminiResponseImages({ candidates: [] }), 0);
 });
 

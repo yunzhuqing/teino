@@ -99,6 +99,17 @@ export interface Usage {
   cacheWriteTokens?: number;
   /** Gemini 等多模态接口单次响应产出的图片张数（仅 >0 时写入） */
   imageCount?: number;
+  /** 多模态细分用量（上游上报时填充，供通用计费规则引擎按模态计费） */
+  inputTextTokens?: number;
+  inputImageTokens?: number;
+  inputAudioTokens?: number;
+  inputVideoTokens?: number;
+  outputTextTokens?: number;
+  outputReasoningTokens?: number;
+  outputImageTokens?: number;
+  outputAudioTokens?: number;
+  /** 实际触发的联网搜索次数（如 Gemini groundingMetadata.webSearchQueries） */
+  webSearchCalls?: number;
 }
 
 function num(v: unknown): number | undefined {
@@ -156,6 +167,29 @@ export function mergeUsage(acc: Usage, obj: unknown): void {
     if (cached !== undefined && acc.cacheReadTokens === undefined) acc.cacheReadTokens = cached;
     const write = cacheCreation(r.cache_creation_input_tokens);
     if (write !== undefined && acc.cacheWriteTokens === undefined) acc.cacheWriteTokens = write;
+
+    // OpenAI 系多模态输入/输出细节（Chat / Responses / Images）
+    if (details && typeof details === "object") {
+      const d = details as Record<string, unknown>;
+      const inText = num(d.text_tokens);
+      const inImage = num(d.image_tokens);
+      const inAudio = num(d.audio_tokens);
+      if (inText !== undefined) acc.inputTextTokens = Math.max(0, inText - (cached ?? 0));
+      if (inImage !== undefined) acc.inputImageTokens = inImage;
+      if (inAudio !== undefined) acc.inputAudioTokens = inAudio;
+    }
+    const outDetails = r.completion_tokens_details ?? r.output_tokens_details;
+    if (outDetails && typeof outDetails === "object") {
+      const d = outDetails as Record<string, unknown>;
+      const outText = num(d.text_tokens);
+      const outImage = num(d.image_tokens);
+      const outAudio = num(d.audio_tokens);
+      const outReasoning = num(d.reasoning_tokens);
+      if (outText !== undefined) acc.outputTextTokens = outText;
+      if (outImage !== undefined) acc.outputImageTokens = outImage;
+      if (outAudio !== undefined) acc.outputAudioTokens = outAudio;
+      if (outReasoning !== undefined) acc.outputReasoningTokens = outReasoning;
+    }
   }
 
   // Gemini usageMetadata：promptTokenCount 含 cachedContentTokenCount；thoughtsTokenCount 单独上报但按输出计费
@@ -173,12 +207,63 @@ export function mergeUsage(acc: Usage, obj: unknown): void {
     if (cand !== undefined || thoughts !== undefined) {
       acc.outputTokens = (cand ?? 0) + (thoughts ?? 0);
     }
+    if (thoughts !== undefined) acc.outputReasoningTokens = thoughts;
     if (cached !== undefined && acc.cacheReadTokens === undefined) acc.cacheReadTokens = cached;
+
+    // Gemini 按模态细分 token（promptTokensDetails / cacheTokensDetails / candidatesTokensDetails）
+    const promptMod = parseGeminiModalityCounts(r.promptTokensDetails ?? r.prompt_tokens_details);
+    const cacheMod = parseGeminiModalityCounts(r.cacheTokensDetails ?? r.cache_tokens_details);
+    if (promptMod) {
+      if (promptMod.TEXT !== undefined) acc.inputTextTokens = Math.max(0, promptMod.TEXT - (cacheMod?.TEXT ?? 0));
+      if (promptMod.IMAGE !== undefined) acc.inputImageTokens = Math.max(0, promptMod.IMAGE - (cacheMod?.IMAGE ?? 0));
+      if (promptMod.AUDIO !== undefined) acc.inputAudioTokens = Math.max(0, promptMod.AUDIO - (cacheMod?.AUDIO ?? 0));
+      if (promptMod.VIDEO !== undefined) acc.inputVideoTokens = Math.max(0, promptMod.VIDEO - (cacheMod?.VIDEO ?? 0));
+    }
+    const candMod = parseGeminiModalityCounts(r.candidatesTokensDetails ?? r.candidates_tokens_details);
+    if (candMod) {
+      if (candMod.TEXT !== undefined) acc.outputTextTokens = candMod.TEXT;
+      if (candMod.IMAGE !== undefined) acc.outputImageTokens = candMod.IMAGE;
+      if (candMod.AUDIO !== undefined) acc.outputAudioTokens = candMod.AUDIO;
+    }
   }
 
-  // Gemini 多模态生图：统计 candidates[*].content.parts 中非思考态的 image/* inlineData 数量
+  // Gemini 多模态生图与搜索计数
   const images = countGeminiResponseImages(o);
   if (images > 0) acc.imageCount = (acc.imageCount ?? 0) + images;
+  const searchCalls = countGeminiWebSearchCalls(o);
+  if (searchCalls > 0) acc.webSearchCalls = Math.max(acc.webSearchCalls ?? 0, searchCalls);
+}
+
+function parseGeminiModalityCounts(raw: unknown): Partial<Record<"TEXT" | "IMAGE" | "AUDIO" | "VIDEO", number>> | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const out: Partial<Record<"TEXT" | "IMAGE" | "AUDIO" | "VIDEO", number>> = {};
+  let found = false;
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    const mod = typeof r.modality === "string" ? r.modality.toUpperCase() : "";
+    const count = num(r.tokenCount) ?? num(r.token_count);
+    if (count === undefined) continue;
+    if (mod === "TEXT" || mod === "IMAGE" || mod === "AUDIO" || mod === "VIDEO") {
+      out[mod] = (out[mod] ?? 0) + count;
+      found = true;
+    }
+  }
+  return found ? out : null;
+}
+
+function countGeminiWebSearchCalls(obj: unknown): number {
+  if (!obj || typeof obj !== "object") return 0;
+  const candidates = (obj as Record<string, unknown>).candidates;
+  if (!Array.isArray(candidates)) return 0;
+  for (const c of candidates) {
+    if (!c || typeof c !== "object") continue;
+    const gm = ((c as Record<string, unknown>).groundingMetadata ?? (c as Record<string, unknown>).grounding_metadata) as Record<string, unknown> | undefined;
+    if (!gm || typeof gm !== "object") continue;
+    const queries = gm.webSearchQueries ?? gm.web_search_queries;
+    if (Array.isArray(queries) && queries.length > 0) return 1;
+  }
+  return 0;
 }
 
 /** 统计 Gemini generateContent 响应（或单个流式块）中实际生成的图片张数，排除 thought 思考中间图 */
@@ -224,7 +309,7 @@ export function tapSseUsage(body: ReadableStream<Uint8Array>): {
 
   const handleLine = (line: string) => {
     if (!line.startsWith("data:")) return;
-    if (!line.includes("usage") && !line.includes("inlineData") && !line.includes("inline_data")) return;
+    if (!line.includes("usage") && !line.includes("inlineData") && !line.includes("inline_data") && !line.includes("groundingMetadata") && !line.includes("grounding_metadata")) return;
     try {
       mergeUsage(usage, JSON.parse(line.slice(5).trim()));
     } catch {

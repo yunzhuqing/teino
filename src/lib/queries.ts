@@ -63,6 +63,7 @@ export async function getProvidersWithModels() {
         currency: models.currency,
         priorityMultipliers: models.priorityMultipliers,
         discount: models.discount,
+        billingRules: models.billingRules,
         enabled: models.enabled,
       })
       .from(models)

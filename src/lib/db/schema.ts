@@ -1,4 +1,5 @@
 import type { PriceSnapshot } from "../billing/pricing";
+import type { BillingConfig, UsageDetail } from "../billing/rules";
 import {
   boolean,
   index,
@@ -140,6 +141,8 @@ export const models = pgTable(
     priorityMultipliers: jsonb("priority_multipliers").$type<Record<string, number>>().notNull().default({}),
     /** 供应商给的折扣率：1 = 无折扣，0.85 = 85 折。与倍率一起在合计后应用；同名模型在不同供应商下可各不相同 */
     discount: numeric("discount", { precision: AMOUNT_PRECISION, scale: 4 }).notNull().default("1"),
+    /** 通用多模态/条件计费规则（支持 if-else 与多组累加）；为空时回退到传统 model_prices 价格档 */
+    billingRules: jsonb("billing_rules").$type<BillingConfig | null>(),
     enabled: boolean("enabled").notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -252,6 +255,8 @@ export const requestLogs = pgTable(
     cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
     /** 图片接口实际返回的图片张数；按张计费时作为计费数量 */
     imageCount: integer("image_count").notNull().default(0),
+    /** 多模态细分用量与请求条件（文本/图片/音视频 token、秒数、分辨率等） */
+    usageDetail: jsonb("usage_detail").$type<UsageDetail | null>(),
     /** 按模型原币计算的费用 */
     costOriginal: numeric("cost_original", { precision: AMOUNT_PRECISION, scale: AMOUNT_SCALE }).notNull().default("0"),
     /** cost_original 的币种；credit 模式为空 */

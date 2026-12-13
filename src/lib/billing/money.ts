@@ -96,6 +96,25 @@ export function charge(tokens: number, unitPriceScaled: Scaled): Scaled {
   return divRound(BigInt(Math.round(tokens)) * unitPriceScaled, PER_TOKENS);
 }
 
+/** 通用计价单位：per_1m（每百万）、per_1k（每千）、per_unit（每张/每秒/每次）、flat（固定一次） */
+export type ChargeUnit = "per_1m" | "per_1k" | "per_unit" | "flat";
+
+const QUANTITY_SCALE = 10_000n;
+
+/**
+ * 通用定点计费：支持整数（token / 张数 / 次数）与小数（视频/音频秒数，保留 4 位小数精度）。
+ * flat 模式只要触发即按单价收一次；其余模式数量 <= 0 返回 0。
+ */
+export function chargeQuantity(quantity: number, unitPriceScaled: Scaled, unit: ChargeUnit): Scaled {
+  if (unit === "flat") return unitPriceScaled;
+  if (!Number.isFinite(quantity) || quantity <= 0) return 0n;
+  if (unit === "per_1m") return divRound(BigInt(Math.round(quantity)) * unitPriceScaled, PER_TOKENS);
+  const qScaled = BigInt(Math.round(quantity * Number(QUANTITY_SCALE)));
+  if (qScaled <= 0n) return 0n;
+  if (unit === "per_1k") return divRound(qScaled * unitPriceScaled, 1_000n * QUANTITY_SCALE);
+  return divRound(qScaled * unitPriceScaled, QUANTITY_SCALE);
+}
+
 /** 各计费维度之和，倍率在合计后一次应用，避免逐项舍入叠加误差 */
 export function applyMultiplier(total: Scaled, multiplierScaled: bigint): Scaled {
   return applyFactors(total, [multiplierScaled]);

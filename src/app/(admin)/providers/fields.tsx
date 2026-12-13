@@ -1,21 +1,19 @@
 "use client";
 
 import { useState } from "react";
+import { ChevronDown, Layers, ListFilter, Settings2 } from "lucide-react";
 import type { TagLite } from "@/components/tag-badge";
 import { TagPicker } from "@/components/tag-picker";
-import { API_TYPES, BILLING_MODES, BILLING_UNITS, CURRENCY_CODES, type ApiType, type BillingMode, type BillingUnit, type CurrencyCode } from "@/lib/db/schema";
+import { API_TYPES, BILLING_UNITS, CURRENCY_CODES, type ApiType, type BillingMode, type BillingUnit, type CurrencyCode } from "@/lib/db/schema";
 import { API_TYPE_LABELS } from "@/lib/gateway/upstream";
-import { PriceTiersEditor, type PriceTierValue } from "./price-tiers-editor";
+import type { BillingConfig } from "@/lib/billing/rules";
+import { BillingRulesEditor } from "./billing-rules-editor";
+import { PriceTiersEditor } from "./price-tiers-editor";
 import { PriorityMultipliersEditor } from "./priority-multipliers-editor";
 
-const BILLING_MODE_LABELS: Record<BillingMode, string> = {
-  token: "真实货币",
-  credit: "积分",
-};
-
 const BILLING_UNIT_LABELS: Record<BillingUnit, string> = {
-  token: "按 token（每 100 万 token）",
-  image: "按张（每张图片）",
+  token: "每 100 万 Token",
+  image: "每张图片",
 };
 
 const CURRENCY_LABELS: Record<CurrencyCode, string> = {
@@ -112,6 +110,7 @@ interface ModelValue {
   discount: string;
   enabled: boolean;
   tagIds: string[];
+  billingRules?: BillingConfig | null;
   /** 数据库行：金额是 numeric 字符串，区间是整数 */
   prices: Array<{
     contextMin: number;
@@ -135,166 +134,123 @@ export function ModelFields({
   model?: ModelValue;
   tags: TagLite[];
 }) {
-  // 计费模式与计价单位都是纯客户端联动：credit 模式不需要币种；按张计费时隐藏 token 维度
-  const [billingMode, setBillingMode] = useState<BillingMode>(model?.billingMode ?? "token");
+  const [settlement, setSettlement] = useState(model?.billingMode === "credit" ? "credit" : model?.currency ?? "");
   const [billingUnit, setBillingUnit] = useState<BillingUnit>(model?.billingUnit ?? "token");
+  const [useRules, setUseRules] = useState(Boolean(model?.billingRules));
+  const currency = settlement === "credit" ? "积分" : settlement;
 
   return (
     <>
       <input type="hidden" name="providerId" value={providerId} />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className="label" htmlFor="m-name">
-            模型名（对外）
-          </label>
-          <input id="m-name" name="name" required defaultValue={model?.name} className="input font-mono" placeholder="gpt-4o" />
-        </div>
-        <div>
-          <label className="label" htmlFor="m-up">
-            上游模型名（可选）
-          </label>
-          <input id="m-up" name="upstreamModel" defaultValue={model?.upstreamModel ?? ""} className="input font-mono" placeholder="默认与模型名相同" />
-        </div>
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold">基本信息</h3>
+        <label className="flex items-center gap-2 text-sm text-zinc-700">
+          <input type="checkbox" name="enabled" defaultChecked={model?.enabled ?? true} className="size-4 accent-violet-500" />
+          启用模型
+        </label>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className="label" htmlFor="m-api">
-            上游协议
-          </label>
-          <select id="m-api" name="apiType" defaultValue={model?.apiType ?? ""} className="input">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <label className="min-w-0">
+          <span className="label">模型名（对外）</span>
+          <input name="name" required maxLength={120} defaultValue={model?.name} className="input font-mono" placeholder="gpt-4o" />
+        </label>
+        <label className="min-w-0">
+          <span className="label">上游模型名</span>
+          <input name="upstreamModel" maxLength={120} defaultValue={model?.upstreamModel ?? ""} className="input font-mono" placeholder="默认与模型名相同" />
+        </label>
+        <label className="min-w-0">
+          <span className="label">上游协议</span>
+          <select name="apiType" defaultValue={model?.apiType ?? ""} className="input">
             <option value="">沿用请求协议（透传）</option>
             {API_TYPES.map((t) => (
               <option key={t} value={t} disabled={!providerApiTypes.includes(t) && model?.apiType !== t}>
-                {API_TYPE_LABELS[t]}
-                {providerApiTypes.includes(t) ? "" : "（供应商未声明）"}
+                {API_TYPE_LABELS[t]}{providerApiTypes.includes(t) ? "" : "（供应商未声明）"}
               </option>
             ))}
           </select>
-        </div>
-        <div>
-          <label className="label" htmlFor="m-max">
-            默认 max_tokens（可选）
-          </label>
-          <input id="m-max" name="defaultMaxTokens" type="number" step={1} min={1} defaultValue={model?.defaultMaxTokens ?? ""} className="input tabular-nums" placeholder="4096" />
-        </div>
+        </label>
       </div>
-      <p className="-mt-2 text-xs text-zinc-500">
-        设置上游协议后，其他协议的请求（如 Responses → Anthropic）会自动转换后发往上游。默认 max_tokens 仅在转换为 Anthropic Messages 且调用方未传时使用。
-      </p>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className="label" htmlFor="m-pri">
-            优先级（越大越优先）
+
+      <section className="space-y-4 border-y border-zinc-900/10 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">计费设置</h3>
+          <div className="flex rounded-xl bg-zinc-900/5 p-1" role="group" aria-label="计价模式">
+            {[{ rules: false, label: "标准价格档", Icon: Layers }, { rules: true, label: "条件计费", Icon: ListFilter }].map(({ rules, label, Icon }) => (
+              <button key={label} type="button" aria-pressed={useRules === rules} onClick={() => setUseRules(rules)}
+                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-zinc-600 transition hover:text-violet-700 aria-pressed:bg-white aria-pressed:text-violet-700 aria-pressed:shadow-sm">
+                <Icon className="size-4" />{label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <label className="col-span-2 min-w-0 sm:col-span-1">
+            <span className="label">结算方式</span>
+            <select required value={settlement} onChange={(e) => setSettlement(e.target.value)} className="input">
+              <option value="">选择币种或积分</option>
+              {CURRENCY_CODES.map((c) => <option key={c} value={c}>{CURRENCY_LABELS[c]}</option>)}
+              <option value="credit">积分</option>
+            </select>
           </label>
-          <input id="m-pri" name="priority" type="number" step={1} min={-1000} max={1000} required defaultValue={model?.priority ?? 0} className="input tabular-nums" />
-        </div>
-        <div>
-          <label className="label" htmlFor="m-w">
-            流量权重（同优先级内按比例）
+          <input type="hidden" name="billingMode" value={settlement === "credit" ? "credit" : "token"} />
+          <input type="hidden" name="currency" value={settlement === "credit" ? "" : settlement} />
+          <label className="min-w-0">
+            <span className="label">{useRules ? "基础计量单位" : "计价单位"}</span>
+            <select name="billingUnit" value={billingUnit} onChange={(e) => setBillingUnit(e.target.value as BillingUnit)} className="input">
+              {BILLING_UNITS.map((u) => <option key={u} value={u}>{BILLING_UNIT_LABELS[u]}</option>)}
+            </select>
           </label>
-          <input id="m-w" name="weight" type="number" step={1} min={0} max={10000} required defaultValue={model?.weight ?? 100} className="input tabular-nums" />
+          <label className="min-w-0">
+            <span className="label">供应商折扣 <span className="font-normal tracking-normal">（0.85 为 85 折）</span></span>
+            <input name="discount" type="number" min="0.0001" max="1" step="0.0001" defaultValue={model ? Number(model.discount).toString() : "1"} className="input tabular-nums" placeholder="1" />
+          </label>
         </div>
-      </div>
-      <p className="-mt-2 text-xs text-zinc-500">权重为 0 表示仅在同层其他上游都失败时兜底使用。</p>
-      <div className="rounded-xl border border-zinc-900/10 bg-white/50 p-4">
-        <h3 className="mb-3 text-sm font-medium text-zinc-700">计费</h3>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div>
-            <label className="label" htmlFor="m-billing">
-              计费方式
-            </label>
-            <select
-              id="m-billing"
-              name="billingMode"
-              value={billingMode}
-              onChange={(e) => setBillingMode(e.target.value as BillingMode)}
-              className="input"
-            >
-              {BILLING_MODES.map((m) => (
-                <option key={m} value={m}>
-                  {BILLING_MODE_LABELS[m]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="label" htmlFor="m-unit">
-              计价单位
-            </label>
-            <select
-              id="m-unit"
-              name="billingUnit"
-              value={billingUnit}
-              onChange={(e) => setBillingUnit(e.target.value as BillingUnit)}
-              className="input"
-            >
-              {BILLING_UNITS.map((u) => (
-                <option key={u} value={u}>
-                  {BILLING_UNIT_LABELS[u]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="label" htmlFor="m-currency">
-              结算币种 {billingMode === "credit" ? <span className="text-zinc-500">（积分模式不需要）</span> : null}
-            </label>
-            <select id="m-currency" name="currency" defaultValue={model?.currency ?? ""} className="input" disabled={billingMode === "credit"}>
-              <option value="">请选择</option>
-              {CURRENCY_CODES.map((c) => (
-                <option key={c} value={c}>
-                  {CURRENCY_LABELS[c]}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        {billingUnit === "image" ? (
-          <p className="mt-2 text-xs text-zinc-500">按张计费时，价格档里的「输出」单价即每张图片的价格，上下文、缓存维度不参与计算。</p>
+        {useRules !== Boolean(model?.billingRules) && model && (model.billingRules || model.prices.length > 0) ? (
+          <p className="text-xs text-amber-700">保存后将替换原有的{useRules ? "标准价格档" : "条件计费规则"}。保存前可切回查看原配置。</p>
         ) : null}
-        <div className="mt-4">
-          <label className="label" htmlFor="m-discount">
-            供应商折扣
+        {!useRules && model?.prices.length && model.billingUnit !== billingUnit ? (
+          <p className="text-xs text-amber-700">不同计价单位分别设置价格。保存后将替换原有价格档，切回原单位可继续编辑。</p>
+        ) : null}
+        {/* 保留两份草稿，只校验和提交当前选中的计价方式。 */}
+        <fieldset disabled={useRules} hidden={useRules} className="min-w-0">
+          <input type="hidden" name="billingRules" value="null" />
+          <PriceTiersEditor unit={billingUnit} currency={currency} defaultValue={model?.prices.map((p) => ({
+            contextMin: String(p.contextMin), contextMax: p.contextMax === null ? "" : String(p.contextMax),
+            period: p.period, inputPrice: p.inputPrice, outputPrice: p.outputPrice,
+            cacheWritePrice: p.cacheWritePrice, cacheReadPrice: p.cacheReadPrice,
+          }))} />
+        </fieldset>
+        <fieldset disabled={!useRules} hidden={!useRules} className="min-w-0">
+          <BillingRulesEditor defaultValue={model?.billingRules} currency={currency} />
+        </fieldset>
+        <PriorityMultipliersEditor defaultValue={model?.priorityMultipliers} />
+      </section>
+
+      <details className="group/routing">
+        <summary className="flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-700">
+          <Settings2 className="size-4" />路由与协议设置
+          <ChevronDown className="ml-auto size-4 transition group-open/routing:rotate-180" />
+        </summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <label>
+            <span className="label">优先级（越大越优先）</span>
+            <input name="priority" type="number" step={1} min={-1000} max={1000} required defaultValue={model?.priority ?? 0} className="input tabular-nums" />
           </label>
-          <input
-            id="m-discount"
-            name="discount"
-            inputMode="decimal"
-            defaultValue={model ? Number(model.discount).toString() : "1"}
-            className="input w-32 tabular-nums"
-            placeholder="1"
-          />
-          <p className="mt-1 text-xs text-zinc-500">折扣率：1 表示无折扣，0.85 表示 85 折。同名模型在不同供应商下可各填各的。</p>
+          <label>
+            <span className="label">流量权重（同优先级内按比例）</span>
+            <input name="weight" type="number" step={1} min={0} max={10000} required defaultValue={model?.weight ?? 100} className="input tabular-nums" />
+          </label>
+          <label>
+            <span className="label">默认 max_tokens（可选）</span>
+            <input name="defaultMaxTokens" type="number" step={1} min={1} max={1000000} defaultValue={model?.defaultMaxTokens ?? ""} className="input tabular-nums" placeholder="4096" />
+          </label>
         </div>
-        <div className="mt-4 space-y-4">
-          <PriceTiersEditor
-            unit={billingUnit}
-            defaultValue={model?.prices?.map((p) => ({
-              contextMin: String(p.contextMin),
-              contextMax: p.contextMax === null ? "" : String(p.contextMax),
-              period: p.period,
-              inputPrice: p.inputPrice,
-              outputPrice: p.outputPrice,
-              cacheWritePrice: p.cacheWritePrice,
-              cacheReadPrice: p.cacheReadPrice,
-            }))}
-          />
-          <PriorityMultipliersEditor defaultValue={model?.priorityMultipliers} />
-        </div>
-        <p className="mt-3 text-xs text-zinc-500">
-          {billingUnit === "image"
-            ? `「输出」单价是每张图片的价格，按 ${billingMode === "credit" ? "积分" : "所选币种"} 填写；实际张数取上游返回的图片数，再乘优先级倍率与供应商折扣。`
-            : `单价的单位是「每 100 万 token」，按 ${billingMode === "credit" ? "积分" : "所选币种"} 填写；四个维度分别乘以各自 token 数后求和，再乘优先级倍率与供应商折扣。请求实际用量由上游回报，预检时按上下文长度估算。`}
-        </p>
-      </div>
+        <p className="mt-2 text-xs leading-5 text-zinc-500">权重为 0 时仅用于同层兜底。指定上游协议后自动转换请求，默认 max_tokens 仅在转为 Anthropic Messages 且请求未传时使用。</p>
+      </details>
       <div>
         <span className="label">标签</span>
         <TagPicker tags={tags} defaultValue={model?.tagIds} />
       </div>
-      <label className="flex items-center gap-2 text-sm text-zinc-700">
-        <input type="checkbox" name="enabled" defaultChecked={model?.enabled ?? true} className="size-4 accent-violet-500" />
-        启用
-      </label>
     </>
   );
 }

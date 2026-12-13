@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Plus, Trash2 } from "lucide-react";
 
 interface Row {
   tier: string;
@@ -21,39 +21,42 @@ export function PriorityMultipliersEditor({ name = "priorityMultipliers", defaul
 
   const update = (i: number, key: keyof Row, value: string) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [key]: value } : r)));
 
-  // 未填写的行不提交；重复档位后者覆盖前者
+  // 未填写的行不提交，重复档位在表单中提示。
   const serialized = JSON.stringify(
     Object.fromEntries(rows.filter((r) => r.tier.trim()).map((r) => [r.tier.trim(), r.multiplier === "" ? 1 : Number(r.multiplier)])),
   );
 
   return (
-    <div>
-      <div className="mb-2 flex items-center justify-between">
-        <span className="label mb-0">请求优先级倍率（可选）</span>
+    <details className="group/multiplier">
+      <summary className="flex cursor-pointer items-center gap-2 text-xs font-medium text-zinc-600">
+        <ChevronDown className="size-4 -rotate-90 transition group-open/multiplier:rotate-0" />
+        请求优先级倍率 · {rows.length ? `${rows.length} 个档位` : "默认 1 倍"}
+      </summary>
+      <div className="mt-3 mb-2 flex items-center justify-between">
+        <span className="text-xs text-zinc-500">未声明的档位按 1 倍计价</span>
         <button type="button" className="btn-ghost h-7 px-2 text-xs" onClick={() => setRows((rs) => [...rs, { tier: "", multiplier: "1" }])}>
           <Plus className="size-3.5" />
-          添加档位
+          添加倍率
         </button>
       </div>
 
-      {rows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-zinc-900/15 bg-white/40 px-3 py-3 text-xs text-zinc-500">
-          未配置时所有请求按 1 倍计价。
-        </p>
-      ) : (
+      {rows.length > 0 && (
         <div className="space-y-2">
           {rows.map((row, i) => (
             <div key={i} className="flex items-center gap-2">
               <input
                 value={row.tier}
+                required maxLength={60} pattern=".*\S.*"
+                ref={(node) => { node?.setCustomValidity(rows.some((other, j) => j !== i && row.tier.trim() === other.tier.trim()) ? "请求档位名重复" : ""); }}
                 onChange={(e) => update(i, "tier", e.target.value)}
-                className="input h-8 flex-1 !px-2 text-xs"
+                className="input h-8 min-w-0 flex-1 !px-2 text-xs"
                 placeholder="档位名，如 priority / batch / standard"
                 aria-label={`第 ${i + 1} 个档位名`}
               />
               <span className="text-xs text-zinc-500">×</span>
               <input
                 value={row.multiplier}
+                type="number" min={0} max={1000} step="any"
                 onChange={(e) => update(i, "multiplier", e.target.value)}
                 inputMode="decimal"
                 className="input h-8 w-20 !px-2 text-xs tabular-nums"
@@ -70,9 +73,8 @@ export function PriorityMultipliersEditor({ name = "priorityMultipliers", defaul
 
       <input type="hidden" name={name} value={serialized} />
       <p className="mt-1.5 text-xs text-zinc-500">
-        档位取自请求体的 <code className="font-mono">service_tier</code> / <code className="font-mono">priority</code> 字段或 <code className="font-mono">x-gateway-priority</code> 头；
-        未声明的档位按 1 倍计价。这与上方「优先级」（决定路由顺序）无关。
+        档位取自请求体的 <code className="font-mono">service_tier</code> / <code className="font-mono">priority</code> 字段或 <code className="font-mono">x-gateway-priority</code> 头，与路由优先级无关。
       </p>
-    </div>
+    </details>
   );
 }

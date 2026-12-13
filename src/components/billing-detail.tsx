@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { BREAKDOWN_LABELS, type PriceSnapshot } from "@/lib/billing/pricing";
+import { BREAKDOWN_LABELS, type PriceSnapshot, type SnapshotBreakdownItem } from "@/lib/billing/pricing";
+import { quantityUnitName, unitSuffix, type BillingMetric } from "@/lib/billing/rules";
 import { formatCreditAmount, formatMoney, formatNumber } from "@/components/ui";
 
 export interface BillingDetailProps {
@@ -63,7 +64,22 @@ function DetailBody(props: BillingDetailProps & { onClose: () => void }) {
   const discount = snap?.discount ?? 1;
   // 按张计费的明细里没有 token 维度，表头与数量单位随之调整
   const imageBilling = snap?.breakdown.some((b) => b.kind === "image") ?? false;
+  const isRuleBased = Boolean(snap?.matchedRules?.length || snap?.breakdown.some((b) => b.unit !== undefined));
   const money = (v: string | null | undefined, code?: string | null) => formatMoney(v, code ?? props.currency);
+
+  const formatQty = (b: SnapshotBreakdownItem) => {
+    if (b.unit === "flat") return "1 次";
+    const suffix = b.unit ? ` ${quantityUnitName(b.kind as BillingMetric, b.unit)}` : "";
+    if (b.freeAllowance && b.freeAllowance > 0 && b.rawQuantity !== undefined) {
+      return `${formatNumber(b.rawQuantity)}${suffix}（免 ${formatNumber(b.freeAllowance)}，计 ${formatNumber(b.tokens)}）`;
+    }
+    return `${formatNumber(b.tokens)}${suffix}`;
+  };
+
+  const formatUnitPrice = (b: SnapshotBreakdownItem) => {
+    if (!b.unit) return b.unitPrice;
+    return `${b.unitPrice} ${unitSuffix(b.kind as BillingMetric, b.unit)}`;
+  };
 
   return (
     <div ref={ref}>
@@ -100,17 +116,17 @@ function DetailBody(props: BillingDetailProps & { onClose: () => void }) {
                 <thead>
                   <tr className="border-b border-zinc-900/10 text-zinc-500">
                     <th className="px-3 py-2 text-left font-medium">计费维度</th>
-                    <th className="px-3 py-2 text-right font-medium">{imageBilling ? "张数" : "Token"}</th>
-                    <th className="px-3 py-2 text-right font-medium">{imageBilling ? "单价 / 张" : "单价 /M"}</th>
+                    <th className="px-3 py-2 text-right font-medium">{isRuleBased ? "用量" : imageBilling ? "张数" : "Token"}</th>
+                    <th className="px-3 py-2 text-right font-medium">{isRuleBased ? "单价" : imageBilling ? "单价 / 张" : "单价 /M"}</th>
                     <th className="px-3 py-2 text-right font-medium">小计</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {snap.breakdown.map((b) => (
-                    <tr key={b.kind} className={`border-b border-zinc-900/5 last:border-0 ${b.tokens ? "" : "text-zinc-400"}`}>
-                      <td className="px-3 py-2">{BREAKDOWN_LABELS[b.kind] ?? b.kind}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{formatNumber(b.tokens)}</td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums">{b.unitPrice}</td>
+                  {snap.breakdown.map((b, idx) => (
+                    <tr key={`${b.kind}-${idx}`} className={`border-b border-zinc-900/5 last:border-0 ${b.tokens ? "" : "text-zinc-400"}`}>
+                      <td className="px-3 py-2">{b.label ?? BREAKDOWN_LABELS[b.kind] ?? b.kind}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{isRuleBased ? formatQty(b) : formatNumber(b.tokens)}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums">{isRuleBased ? formatUnitPrice(b) : b.unitPrice}</td>
                       <td className="px-3 py-2 text-right font-mono tabular-nums">{money(b.amount, snap.currency ?? props.currency)}</td>
                     </tr>
                   ))}
@@ -129,6 +145,17 @@ function DetailBody(props: BillingDetailProps & { onClose: () => void }) {
             </div>
 
             <dl className="space-y-2 text-xs">
+              {snap.matchedRules?.length ? (
+                <Line label="命中规则">
+                  <span className="inline-flex flex-wrap justify-end gap-1">
+                    {snap.matchedRules.map((r, i) => (
+                      <span key={`${r}-${i}`} className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[11px] text-violet-700">
+                        {r}
+                      </span>
+                    ))}
+                  </span>
+                </Line>
+              ) : null}
               <Line label="计费时段">{snap.period}</Line>
               <Line label="请求优先级档位">{snap.priorityTier ?? "未声明（按 1 倍）"}</Line>
               <Line label="供应商折扣">{discount === 1 ? "无" : `× ${discount}`}</Line>

@@ -2,8 +2,10 @@ import "server-only";
 import { after } from "next/server";
 import { BILLING_ENABLED, estimateCredits, settleRequest } from "../billing/settle";
 import { estimateInputTokens, estimateOutputTokens } from "../billing/estimate";
+import { extractGatewayFacts } from "../billing/facts";
 import { formatCredit, parseCredit } from "../billing/money";
 import { selectPeriod } from "../billing/pricing";
+import type { UsageMetrics } from "../billing/rules";
 import { sha256 } from "../crypto";
 import { buildUpstreamRequest, convertErrorBody, convertResponse, convertStream, parseClientRequest } from "./convert";
 import { callUpstream, errorResponse, extractKey, parseJsonObject, pickHeaders } from "./http";
@@ -90,6 +92,24 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
   /** 记录本次实际命中的上游，结算时按它的价格计费（可能是故障转移后的那个） */
   let chargedTarget: CandidateWithSecret | null = null;
 
+  const buildMetrics = (usage: Usage, billedImages: number, inputImages: number): UsageMetrics => ({
+    input_tokens: usage.inputTokens ?? 0,
+    output_tokens: usage.outputTokens ?? 0,
+    cache_read_tokens: usage.cacheReadTokens ?? 0,
+    cache_write_tokens: usage.cacheWriteTokens ?? 0,
+    ...(usage.inputTextTokens !== undefined ? { input_text_tokens: usage.inputTextTokens } : {}),
+    ...(usage.inputImageTokens !== undefined ? { input_image_tokens: usage.inputImageTokens } : {}),
+    ...(usage.inputAudioTokens !== undefined ? { input_audio_tokens: usage.inputAudioTokens } : {}),
+    ...(usage.inputVideoTokens !== undefined ? { input_video_tokens: usage.inputVideoTokens } : {}),
+    ...(usage.outputTextTokens !== undefined ? { output_text_tokens: usage.outputTextTokens } : {}),
+    ...(usage.outputReasoningTokens !== undefined ? { output_reasoning_tokens: usage.outputReasoningTokens } : {}),
+    ...(usage.outputImageTokens !== undefined ? { output_image_tokens: usage.outputImageTokens } : {}),
+    ...(usage.outputAudioTokens !== undefined ? { output_audio_tokens: usage.outputAudioTokens } : {}),
+    ...(inputImages > 0 ? { input_images: inputImages } : {}),
+    ...(billedImages > 0 ? { output_images: billedImages } : {}),
+    ...(usage.webSearchCalls ? { web_search_calls: usage.webSearchCalls } : {}),
+  });
+
   const finish = async (status: number, usage: Usage = {}) => {
     const actualImages = usage.imageCount ?? 0;
     const billedImages =
@@ -100,7 +120,10 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
         : actualImages;
     const requestLogId = await writeLog({
       ...log,
-      ...usage,
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      cacheReadTokens: usage.cacheReadTokens,
+      cacheWriteTokens: usage.cacheWriteTokens,
       imageCount: billedImages,
       status,
       latencyMs: Date.now() - started,
@@ -108,6 +131,10 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
     });
     // 只有成功转发到某个上游的请求才计费：4xx/5xx 没有被服务，不应扣费
     if (!chargedTarget || status >= 400) return;
+    const period = selectPeriod(periods, new Date());
+    const contextTokens = (usage.inputTokens ?? 0) + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0);
+    const facts = extractGatewayFacts({ apiType, body, priorityTier, period, contextTokens, outputImages: billedImages });
+    const metrics = buildMetrics(usage, billedImages, facts.inputImages ?? 0);
     await settleRequest({
       apiKeyId: caller.apiKeyId,
       userId: caller.userId,
@@ -118,6 +145,8 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
       cacheReadTokens: usage.cacheReadTokens ?? 0,
       cacheWriteTokens: usage.cacheWriteTokens ?? 0,
       imageCount: billedImages,
+      facts,
+      metrics,
       priorityTier,
       periods,
       currencies,
@@ -149,11 +178,24 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
   if (BILLING_ENABLED) {
     const target = plan[0];
     const period = selectPeriod(periods, new Date());
+    const estInput = estimateInputTokens(body);
+    const estOutput = estimateOutputTokens(body, target.defaultMaxTokens ?? DEFAULT_MAX_TOKENS);
+    const estImages = target.billingUnit === "image" || target.billingRules ? readGeminiRequestedImages(body) : 0;
+    const preFacts = extractGatewayFacts({ apiType, body, priorityTier, period, contextTokens: estInput, outputImages: estImages });
+    const preMetrics: UsageMetrics = {
+      input_tokens: estInput,
+      output_tokens: estOutput,
+      ...(preFacts.inputImages ? { input_images: preFacts.inputImages } : {}),
+      ...(preFacts.operation !== "chat" && estImages > 0 ? { output_images: estImages } : {}),
+      ...(preFacts.webSearch ? { web_search_calls: 1 } : {}),
+    };
     const estimated = estimateCredits({
       target: toBillingTarget(target),
-      inputTokens: estimateInputTokens(body),
-      outputTokens: estimateOutputTokens(body, target.defaultMaxTokens ?? DEFAULT_MAX_TOKENS),
-      imageCount: target.billingUnit === "image" ? readGeminiRequestedImages(body) : 0,
+      inputTokens: estInput,
+      outputTokens: estOutput,
+      imageCount: target.billingUnit === "image" ? estImages : 0,
+      facts: preFacts,
+      metrics: preMetrics,
       priorityTier,
       period,
       currencies,

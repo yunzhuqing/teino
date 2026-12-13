@@ -4,6 +4,7 @@ import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { requireAdmin } from "../auth";
 import { db } from "../db";
+import { billingConfigSchema } from "../billing/rules";
 import { API_TYPES, BILLING_MODES, BILLING_UNITS, CURRENCY_CODES, entityTags, modelPrices, models, providers, requestLogs } from "../db/schema";
 import type { ActionState } from "../types";
 import { parseForm, refresh, setEntityTags, toActionError } from "./shared";
@@ -84,6 +85,7 @@ const modelSchema = z.object({
     .refine((v) => /^\d+(\.\d{1,4})?$/.test(v), "折扣必须是不超过 4 位小数的数字")
     .refine((v) => Number(v) > 0 && Number(v) <= 1, "折扣须在 0 到 1 之间（1 表示无折扣，0.85 表示 85 折）"),
   prices: jsonField(z.array(priceTierSchema), "价格档"),
+  billingRules: jsonField(billingConfigSchema.nullable(), "计费规则"),
   enabled: z.unknown().optional().transform((v) => v === "on"), // 未勾选的复选框不会出现在表单中
   tagIds: z.array(z.uuid()),
 });
@@ -155,14 +157,15 @@ export async function createModel(_prev: ActionState, fd: FormData): Promise<Act
     await requireAdmin();
     const parsed = parseForm(modelSchema, fd, ["tagIds"]);
     if (!parsed.ok) return { error: parsed.error };
-    const { tagIds, prices, priorityMultipliers, ...data } = parsed.data;
+    const { tagIds, prices, priorityMultipliers, billingRules, ...data } = parsed.data;
     const apiTypeError = await checkApiType(data.providerId, data.apiType);
     if (apiTypeError) return { error: apiTypeError };
     const billingError = checkBilling({ billingMode: data.billingMode, currency: data.currency, prices });
     if (billingError) return { error: billingError };
+    const normalizedRules = billingRules && (billingRules.groups.length > 0 || (billingRules.defaultItems?.length ?? 0) > 0) ? billingRules : null;
     const [row] = await db
       .insert(models)
-      .values({ ...data, priorityMultipliers: priorityMultipliers ?? {} })
+      .values({ ...data, priorityMultipliers: priorityMultipliers ?? {}, billingRules: normalizedRules })
       .returning({ id: models.id });
     await Promise.all([setEntityTags("model", row.id, tagIds), writePrices(row.id, prices)]);
     refresh();
@@ -177,15 +180,16 @@ export async function updateModel(id: string, _prev: ActionState, fd: FormData):
     await requireAdmin();
     const parsed = parseForm(modelSchema, fd, ["tagIds"]);
     if (!parsed.ok) return { error: parsed.error };
-    const { tagIds, prices, priorityMultipliers, ...data } = parsed.data;
+    const { tagIds, prices, priorityMultipliers, billingRules, ...data } = parsed.data;
     const apiTypeError = await checkApiType(data.providerId, data.apiType);
     if (apiTypeError) return { error: apiTypeError };
     const billingError = checkBilling({ billingMode: data.billingMode, currency: data.currency, prices });
     if (billingError) return { error: billingError };
+    const normalizedRules = billingRules && (billingRules.groups.length > 0 || (billingRules.defaultItems?.length ?? 0) > 0) ? billingRules : null;
     await Promise.all([
       db
         .update(models)
-        .set({ ...data, priorityMultipliers: priorityMultipliers ?? {} })
+        .set({ ...data, priorityMultipliers: priorityMultipliers ?? {}, billingRules: normalizedRules })
         .where(eq(models.id, id)),
       setEntityTags("model", id, tagIds),
       writePrices(id, prices),

@@ -10,7 +10,17 @@ import {
   multiplierToNumber,
   parseAmount,
   parseMultiplier,
+  type ChargeUnit,
 } from "./money";
+import {
+  evaluateBillingRules,
+  METRIC_LABELS,
+  type BillingConfig,
+  type BillingFacts,
+  type BillingMetric,
+  type FactPrimitive,
+  type UsageMetrics,
+} from "./rules";
 
 /** 兜底时段名：命中不到任何时段窗口时使用，与 schema 的 FALLBACK_PERIOD 一致 */
 export const ALL_PERIOD = "all";
@@ -37,23 +47,43 @@ export interface PeriodWindow {
   timezone: string;
 }
 
+export type LegacyBreakdownKind = "input" | "output" | "cacheWrite" | "cacheRead" | "image";
+export type BreakdownKind = LegacyBreakdownKind | BillingMetric;
+
 export interface UsageBreakdown {
-  kind: "input" | "output" | "cacheWrite" | "cacheRead" | "image";
-  /** token 维度是 token 数，image 维度是图片张数 */
+  kind: BreakdownKind;
+  /** 实际参与计费的数量（token 维度是 token 数，image 维度是张数，视频维度是秒数等） */
   tokens: number;
   unitPrice: string;
   /** 该维度的费用（定标整数，与输入金额同标度） */
   amount: bigint;
+  /** 通用规则引擎扩展字段（旧快照无这些字段，展示时自动兼容） */
+  label?: string;
+  unit?: ChargeUnit;
+  rawQuantity?: number;
+  freeAllowance?: number;
 }
 
 /** 明细行的中文标签，日志弹窗与流水共用 */
-export const BREAKDOWN_LABELS: Record<UsageBreakdown["kind"], string> = {
+export const BREAKDOWN_LABELS: Record<BreakdownKind, string> = {
   input: "输入",
   output: "输出",
   cacheWrite: "缓存创建",
   cacheRead: "缓存命中",
   image: "图片",
+  ...METRIC_LABELS,
 };
+
+export interface SnapshotBreakdownItem {
+  kind: BreakdownKind;
+  tokens: number;
+  unitPrice: string;
+  amount: string;
+  label?: string;
+  unit?: ChargeUnit;
+  rawQuantity?: number;
+  freeAllowance?: number;
+}
 
 /**
  * 结算时写进 credit_ledger.price_snapshot 的快照。
@@ -62,7 +92,7 @@ export const BREAKDOWN_LABELS: Record<UsageBreakdown["kind"], string> = {
  * 所以它是计费明细的唯一凭据（request_logs 只存结果，不存单价）。
  */
 export interface PriceSnapshot {
-  tierId: string;
+  tierId: string | null;
   period: string;
   priorityTier: string | null;
   multiplier: number;
@@ -70,8 +100,12 @@ export interface PriceSnapshot {
   discount?: number;
   /** 用量超出所有档位、按最贵档兜底计费 */
   overflowed: boolean;
+  /** 通用规则引擎命中的规则分支名称 */
+  matchedRules?: string[];
+  /** 结算时用于条件匹配的请求事实 */
+  facts?: Record<string, FactPrimitive>;
   /** 各维度金额是应用倍率与折扣之前的值，合计 × multiplier × discount 才等于费用总额 */
-  breakdown: Array<{ kind: UsageBreakdown["kind"]; tokens: number; unitPrice: string; amount: string }>;
+  breakdown: SnapshotBreakdownItem[];
   /** 记录当时所用的汇率，便于事后复核折算链路 */
   currency?: string | null;
   /** 1 单位原币 = 多少主货币 */
@@ -86,6 +120,12 @@ export interface PriceSnapshot {
 
 export interface PriceInput {
   tiers: PriceTier[];
+  /** 通用多模态/条件计费规则；存在且非空时优先于传统 tiers 生效 */
+  billingRules?: BillingConfig | null;
+  /** 供通用计费规则引擎使用的请求事实 */
+  facts?: BillingFacts;
+  /** 供通用计费规则引擎使用的多模态用量 */
+  metrics?: UsageMetrics;
   /** 计价单位：token（默认）或 image（按张） */
   billingUnit?: "token" | "image";
   /** 判定档位用的上下文总量 */
@@ -108,7 +148,7 @@ export interface PriceInput {
 }
 
 export interface PriceResult {
-  tierId: string;
+  tierId: string | null;
   period: string;
   priorityTier: string | null;
   multiplier: number;
@@ -120,6 +160,10 @@ export interface PriceResult {
   breakdown: UsageBreakdown[];
   /** 用量超出所有已配置档位，已按最贵档兜底计费，调用方应告警提示补配置 */
   overflowed: boolean;
+  /** 通用规则引擎命中的规则分支名称 */
+  matchedRules?: string[];
+  /** 通用规则引擎求值时的有效事实 */
+  effectiveFacts?: Record<string, FactPrimitive>;
 }
 
 /** 把「当日某时刻」换算成分钟数，时区以窗口自己声明的为准 */
@@ -205,7 +249,59 @@ export function resolveDiscount(discount?: string | number | null): bigint {
  * overflow 为真时（正式结算）：用量超出所有档位就按最贵的档兜底，不返回 null，
  * 否则运营少配一档就会白送请求。预检时传假，宁可放行也不误拦。
  */
+/** 判断模型是否配置了有效的通用计费规则 */
+export function hasBillingRules(config: BillingConfig | null | undefined): config is BillingConfig {
+  if (!config) return false;
+  return config.groups.length > 0 || (config.defaultItems?.length ?? 0) > 0;
+}
+
 export function computeCost(input: PriceInput, overflow = false): PriceResult | null {
+  const multiplierScaled = resolveMultiplier(input.priorityMultipliers, input.priorityTier);
+  const discountScaled = resolveDiscount(input.discount);
+
+  // 优先走通用多模态 / 条件规则引擎
+  if (hasBillingRules(input.billingRules)) {
+    const facts: BillingFacts = {
+      period: input.period,
+      contextTokens: input.contextTokens,
+      priorityTier: input.priorityTier ?? null,
+      ...(input.facts ?? {}),
+    };
+    const metrics: UsageMetrics = {
+      input_tokens: input.inputTokens,
+      output_tokens: input.outputTokens,
+      cache_read_tokens: input.cacheReadTokens,
+      cache_write_tokens: input.cacheWriteTokens,
+      ...(input.imageCount !== undefined ? { output_images: input.imageCount } : {}),
+      ...(input.metrics ?? {}),
+    };
+    const evaluated = evaluateBillingRules(input.billingRules, facts, metrics);
+    if (!evaluated) return null;
+    const amountScaled = applyFactors(evaluated.totalScaled, [multiplierScaled, discountScaled]);
+    return {
+      tierId: null,
+      period: input.period,
+      priorityTier: input.priorityTier ?? null,
+      multiplier: multiplierToNumber(multiplierScaled),
+      discount: multiplierToNumber(discountScaled),
+      amountOriginal: formatAmount(amountScaled),
+      amountScaled,
+      breakdown: evaluated.breakdown.map((b) => ({
+        kind: b.metric,
+        tokens: b.billableQuantity,
+        unitPrice: b.unitPrice,
+        amount: b.amount,
+        label: b.label,
+        unit: b.unit,
+        rawQuantity: b.rawQuantity,
+        freeAllowance: b.freeAllowance,
+      })),
+      overflowed: false,
+      matchedRules: evaluated.matchedRules,
+      effectiveFacts: evaluated.effectiveFacts,
+    };
+  }
+
   const unit = input.billingUnit ?? "token";
   const matched = unit === "image" ? selectImageTier(input.tiers, input.period, overflow) : selectTier(input.tiers, input.contextTokens, input.period, overflow);
   if (!matched) return null;
@@ -213,9 +309,6 @@ export function computeCost(input: PriceInput, overflow = false): PriceResult | 
   // 兜底生效说明用量超出了所有已配置区间（按张计费没有区间概念，不会 overflow）
   const overflowed =
     unit === "token" && overflow && !(input.contextTokens >= tier.contextMin && (tier.contextMax === null || input.contextTokens < tier.contextMax));
-
-  const multiplierScaled = resolveMultiplier(input.priorityMultipliers, input.priorityTier);
-  const discountScaled = resolveDiscount(input.discount);
 
   const dimensions: Array<{ kind: UsageBreakdown["kind"]; tokens: number; price: string }> =
     unit === "image"
@@ -319,6 +412,9 @@ export function baseCurrency(currencies: CurrencyRow[]): CurrencyRow | null {
  */
 export function estimateCredits(params: {
   tiers: PriceTier[];
+  billingRules?: BillingConfig | null;
+  facts?: BillingFacts;
+  metrics?: UsageMetrics;
   billingMode: "token" | "credit";
   billingUnit?: "token" | "image";
   currency?: string | null;
@@ -333,6 +429,9 @@ export function estimateCredits(params: {
 }): bigint | null {
   const cost = computeCost({
     tiers: params.tiers,
+    billingRules: params.billingRules,
+    facts: params.facts,
+    metrics: params.metrics,
     billingUnit: params.billingUnit,
     // 预检时还不知道缓存命中情况，按全部当作新增输入估算（偏保守）
     contextTokens: params.inputTokens,

@@ -16,6 +16,7 @@ import {
   type CurrencyCode,
 } from "../db/schema";
 import type { PriceTier } from "../billing/pricing";
+import type { BillingConfig } from "../billing/rules";
 import type { BillingTarget } from "../billing/settle";
 import type { RouteCandidate } from "./routing";
 
@@ -35,6 +36,8 @@ export interface CandidateWithSecret extends RouteCandidate {
   priorityMultipliers: Record<string, number>;
   /** 供应商折扣率（numeric 字符串，1 = 无折扣） */
   discount: string;
+  /** 通用多模态/条件计费规则；为空时回退到传统 prices */
+  billingRules: BillingConfig | null;
   /** 该模型启用的价格档，按 period 分组由计价模块挑选 */
   prices: PriceTier[];
   provider: RouteCandidate["provider"] & {
@@ -56,6 +59,7 @@ export function toBillingTarget(target: CandidateWithSecret): BillingTarget {
     currency: target.currency,
     priorityMultipliers: target.priorityMultipliers,
     discount: target.discount,
+    billingRules: target.billingRules,
     prices: target.prices,
   };
 }
@@ -154,6 +158,7 @@ export async function loadRoutingContext(keyHash: string, modelName: string, req
     currency: r.currency,
     priorityMultipliers: r.priorityMultipliers,
     discount: r.discount,
+    billingRules: r.billingRules,
     prices: pricesByModel.get(r.modelId) ?? [],
     provider: {
       id: r.providerId,
@@ -191,6 +196,7 @@ function loadCandidates(modelName: string) {
       currency: models.currency,
       priorityMultipliers: models.priorityMultipliers,
       discount: models.discount,
+      billingRules: models.billingRules,
       providerId: providers.id,
       providerName: providers.name,
       providerEnabled: providers.enabled,

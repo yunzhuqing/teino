@@ -63,7 +63,17 @@ export function ModelTable({
                 {m.weight === 0 ? <span className="ml-1.5 text-xs text-zinc-500">兜底</span> : null}
               </td>
               <td>
-                {m.prices.length === 0 ? (
+                {m.billingRules ? (
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <Pill className="border-violet-500/25 bg-violet-500/10 text-violet-700">
+                      条件计费 · {m.billingMode === "credit" ? "积分" : (m.currency ?? "—")}
+                    </Pill>
+                    <span className="text-zinc-500">{m.billingRules.groups.length} 组规则</span>
+                    {Number(m.discount) !== 1 ? (
+                      <Pill className="border-emerald-500/25 bg-emerald-500/10 text-emerald-700">×{Number(m.discount)} 折扣</Pill>
+                    ) : null}
+                  </div>
+                ) : m.prices.length === 0 ? (
                   <span className="text-xs text-zinc-400">未配置</span>
                 ) : (
                   <div className="flex flex-wrap items-center gap-1">
@@ -90,7 +100,7 @@ export function ModelTable({
               </td>
               <td>
                 <div className="flex justify-end gap-1">
-                  <FormDialog title="编辑模型" action={updateModel.bind(null, m.id)} triggerClassName="btn-icon" triggerLabel="编辑" trigger={<Pencil className="size-4" />}>
+                  <FormDialog title={`编辑模型 · ${m.name}`} size="xl" preserveDraft action={updateModel.bind(null, m.id)} triggerClassName="btn-icon" triggerLabel="编辑" trigger={<Pencil className="size-4" />}>
                     <ModelFields providerId={providerId} providerApiTypes={providerApiTypes} model={m} tags={tags} />
                   </FormDialog>
                   <DeleteButton onDelete={deleteModel.bind(null, m.id)} confirmText={`删除模型「${m.name}」？`} />
