@@ -49,11 +49,16 @@ export function ModelTable({
               <td className="font-mono text-[13px] font-medium">{m.name}</td>
               <td className="font-mono text-xs text-zinc-500">{m.upstreamModel ?? "—"}</td>
               <td>
-                {m.apiType ? (
-                  <Pill className="border-sky-500/25 bg-sky-500/10 text-sky-700">{API_TYPE_LABELS[m.apiType]}</Pill>
-                ) : (
-                  <span className="text-xs text-zinc-500">沿用请求</span>
-                )}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {m.apiType ? (
+                    <Pill className="border-sky-500/25 bg-sky-500/10 text-sky-700">{API_TYPE_LABELS[m.apiType]}</Pill>
+                  ) : (
+                    <span className="text-xs text-zinc-500">沿用请求</span>
+                  )}
+                  {m.supportsWebSearch ? (
+                    <Pill className="border-emerald-500/25 bg-emerald-500/10 text-emerald-700">联网搜索</Pill>
+                  ) : null}
+                </div>
               </td>
               <td>
                 <span className="inline-flex min-w-8 justify-center rounded-md bg-violet-500/12 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-violet-700">{m.priority}</span>

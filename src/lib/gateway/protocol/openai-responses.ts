@@ -225,6 +225,10 @@ function responseObject(o: { id: string; model: string; status: string; output: 
 }
 
 export const openaiResponsesCodec: Codec = {
+  usesWebSearch(body) {
+    return asArray(body.tools).some((t) => isObj(t) && typeof t.type === "string" && WEB_SEARCH_TYPES.has(t.type));
+  },
+
   parseRequest(body) {
     rejectUnsupported(body);
     const system = parseContent(body.instructions ?? "", "instructions");

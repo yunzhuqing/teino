@@ -1,4 +1,5 @@
 import type { ApiType } from "../../db/schema";
+import type { Obj } from "../ir";
 import { anthropicCodec } from "./anthropic";
 import { geminiCodec } from "./gemini";
 import { openaiChatCodec } from "./openai-chat";
@@ -14,6 +15,11 @@ export const CODECS: Record<TextApiType, Codec> = {
   anthropic_messages: anthropicCodec,
   gemini_generate_content: geminiCodec,
 };
+
+/** 原始请求是否显式请求了联网搜索；只识别搜索字段，不触发完整的跨协议字段校验 */
+export function requestUsesWebSearch(apiType: TextApiType, body: Obj): boolean {
+  return CODECS[apiType].usesWebSearch(body);
+}
 
 export type { Codec, EncodeContext } from "./shared";
 export { extractErrorMessage, UpstreamStreamError } from "./shared";

@@ -10,7 +10,7 @@ import { sha256 } from "../crypto";
 import { buildUpstreamRequest, convertErrorBody, convertResponse, convertStream, parseClientRequest } from "./convert";
 import { callUpstream, errorResponse, extractKey, parseJsonObject, pickHeaders } from "./http";
 import type { IrRequest } from "./ir";
-import type { TextApiType } from "./protocol";
+import { requestUsesWebSearch, type TextApiType } from "./protocol";
 import { writeLog, type LogEntry } from "./logs";
 import { loadRoutingContext, toBillingTarget, type CandidateWithSecret } from "./repository";
 import { planRoute, upstreamApiType } from "./routing";
@@ -73,7 +73,9 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
   const { caller } = callerResult;
   const priorityTier = readPriorityTier(req, body);
 
-  let plan = planRoute(candidates, { model, apiType, callerTagIds: caller.tagIds, requiredTagIds });
+  const webSearchRequested = requestUsesWebSearch(apiType, body);
+  const routeRequest = { model, apiType, callerTagIds: caller.tagIds, requiredTagIds, requiresWebSearch: webSearchRequested };
+  let plan = planRoute(candidates, routeRequest);
 
   const log: LogEntry = {
     apiKeyId: caller.apiKeyId,
@@ -152,6 +154,13 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
       currencies,
     });
   };
+
+  // 有候选模型可命中，但都未开启联网搜索能力：这是调用方法/模型能力配置问题，返回 400
+  if (webSearchRequested && plan.length === 0 && planRoute(candidates, { ...routeRequest, requiresWebSearch: false }).length > 0) {
+    const message = `模型 "${model}" 未启用联网搜索能力`;
+    after(() => finish(400));
+    return errorResponse(apiType, 400, message);
+  }
 
   // 需要协议转换时只解析一次请求；无法转换则剔除需要转换的上游，只剩同协议上游可用
   let ir: IrRequest | null = null;

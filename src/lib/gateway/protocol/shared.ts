@@ -11,6 +11,8 @@ export interface EncodeContext {
 
 /** 单个协议的编解码器：协议 ⇄ IR */
 export interface Codec {
+  /** 原始请求是否显式请求了协议原生联网搜索能力 */
+  usesWebSearch(body: Obj): boolean;
   parseRequest(body: Obj): IrRequest;
   buildRequest(ir: IrRequest, model: string): Obj;
   parseResponse(body: unknown): IrResponse;

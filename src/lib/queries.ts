@@ -55,6 +55,7 @@ export async function getProvidersWithModels() {
         name: models.name,
         upstreamModel: models.upstreamModel,
         apiType: models.apiType,
+        supportsWebSearch: models.supportsWebSearch,
         defaultMaxTokens: models.defaultMaxTokens,
         priority: models.priority,
         weight: models.weight,

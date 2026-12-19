@@ -24,6 +24,7 @@ import { parseJson, sse, UpstreamStreamError, type Codec } from "./shared";
 
 /** 无法映射到 IR、会改变输出语义的字段 */
 const UNSUPPORTED = ["top_k", "container", "mcp_servers"];
+const WEB_SEARCH_TOOL_TYPE = "web_search_20250305";
 
 function parseImageSource(src: unknown): IrImageSource {
   if (!isObj(src)) throw new InvalidRequestError("image.source 缺失");
@@ -69,6 +70,10 @@ function parseBlocks(content: unknown, where: string): IrPart[] {
         out.push({ type: "reasoning", text: str(b.thinking) ?? "" });
         break;
       case "redacted_thinking":
+        break;
+      case "server_tool_use":
+      case "web_search_tool_result":
+        // 上游服务端搜索过程不作为客户端函数工具暴露；结果会体现在后续文本中
         break;
       default:
         throw new UnsupportedFieldError(`${where} 中的 ${String(b.type)} 内容块`);
@@ -156,17 +161,31 @@ function parseUsage(u: unknown): IrUsage {
 }
 
 export const anthropicCodec: Codec = {
+  usesWebSearch(body) {
+    return asArray(body.tools).some(
+      (t) => isObj(t) && typeof t.type === "string" && t.type.startsWith("web_search"),
+    );
+  },
+
   parseRequest(body) {
     for (const f of UNSUPPORTED) if (present(body, f)) throw new UnsupportedFieldError(f);
 
-    const tools = asArray(body.tools).map((t) => {
+    // Anthropic 的内置联网搜索也是 tools 项，统一收敛为 IR 的 webSearch 能力位
+    let webSearch = false;
+    const tools = asArray(body.tools).flatMap((t) => {
       if (!isObj(t)) throw new InvalidRequestError("tools 项必须是对象");
+      if (typeof t.type === "string" && t.type.startsWith("web_search")) {
+        webSearch = true;
+        return [];
+      }
       if (t.type !== undefined && t.type !== "custom") throw new UnsupportedFieldError(`内置工具 ${String(t.type)}`);
-      return {
-        name: str(t.name) ?? "",
-        description: str(t.description),
-        inputSchema: isObj(t.input_schema) ? t.input_schema : { type: "object", properties: {} },
-      };
+      return [
+        {
+          name: str(t.name) ?? "",
+          description: str(t.description),
+          inputSchema: isObj(t.input_schema) ? t.input_schema : { type: "object", properties: {} },
+        },
+      ];
     });
 
     // 新版 Claude Code 会在对话中间插入 role=system 的指令轮次（例如 hook 输出）。
@@ -208,6 +227,7 @@ export const anthropicCodec: Codec = {
       parallelToolCalls,
       responseFormat,
       reasoningEffort,
+      webSearch: webSearch || undefined,
       maxTokens: num(body.max_tokens),
       temperature: num(body.temperature),
       topP: num(body.top_p),
@@ -217,7 +237,6 @@ export const anthropicCodec: Codec = {
   },
 
   buildRequest(ir, model) {
-    if (ir.webSearch) throw new UnsupportedFieldError("tools.web_search", "Anthropic 上游不支持通用联网搜索工具");
     const out: Obj = {
       model,
       max_tokens: ir.maxTokens,
@@ -227,8 +246,10 @@ export const anthropicCodec: Codec = {
     };
     const system = buildBlocks(ir.system);
     if (system.length) out.system = system;
-    if (ir.tools.length) {
-      out.tools = ir.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
+    const tools: Obj[] = ir.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
+    if (ir.webSearch) tools.push({ type: WEB_SEARCH_TOOL_TYPE, name: "web_search" });
+    if (tools.length) {
+      out.tools = tools;
       const c = ir.toolChoice;
       const choice: Obj | undefined = c
         ? c.type === "required"
@@ -302,6 +323,7 @@ export const anthropicCodec: Codec = {
   async *decodeStream(events) {
     let started = false;
     let stopped = false;
+    const tracked = new Set<number>();
     for await (const ev of events) {
       const d = parseJson(ev.data);
       if (!isObj(d)) continue;
@@ -315,24 +337,32 @@ export const anthropicCodec: Codec = {
         case "content_block_start": {
           const index = num(d.index) ?? 0;
           const b = isObj(d.content_block) ? d.content_block : {};
-          if (b.type === "text") yield { type: "block_start", index, part: { type: "text", text: "" } };
-          else if (b.type === "tool_use")
+          if (b.type === "text") {
+            tracked.add(index);
+            yield { type: "block_start", index, part: { type: "text", text: "" } };
+          } else if (b.type === "tool_use") {
+            tracked.add(index);
             yield { type: "block_start", index, part: { type: "tool_use", id: str(b.id) ?? "", name: str(b.name) ?? "", input: {} } };
-          else if (b.type === "thinking" || b.type === "redacted_thinking")
+          } else if (b.type === "thinking" || b.type === "redacted_thinking") {
+            tracked.add(index);
             yield { type: "block_start", index, part: { type: "reasoning", text: "" } };
+          }
           break;
         }
         case "content_block_delta": {
           const index = num(d.index) ?? 0;
           const delta = isObj(d.delta) ? d.delta : {};
+          if (!tracked.has(index)) break;
           if (delta.type === "text_delta") yield { type: "text_delta", index, text: str(delta.text) ?? "" };
           else if (delta.type === "input_json_delta") yield { type: "json_delta", index, partialJson: str(delta.partial_json) ?? "" };
           else if (delta.type === "thinking_delta") yield { type: "reasoning_delta", index, text: str(delta.thinking) ?? "" };
           break;
         }
-        case "content_block_stop":
-          yield { type: "block_stop", index: num(d.index) ?? 0 };
+        case "content_block_stop": {
+          const index = num(d.index) ?? 0;
+          if (tracked.delete(index)) yield { type: "block_stop", index };
           break;
+        }
         case "message_delta": {
           const delta = isObj(d.delta) ? d.delta : {};
           const usage = parseUsage(d.usage);

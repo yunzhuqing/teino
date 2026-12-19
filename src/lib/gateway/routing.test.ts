@@ -10,6 +10,7 @@ function cand(id: string, opts: Partial<RouteCandidate> & { providerTags?: strin
     modelApiType: opts.modelApiType ?? null,
     priority: opts.priority ?? 0,
     weight: opts.weight ?? 100,
+    supportsWebSearch: opts.supportsWebSearch ?? false,
     modelEnabled: opts.modelEnabled ?? true,
     modelTagIds: opts.modelTagIds ?? [],
     provider: {
@@ -43,6 +44,12 @@ test("协议：模型声明的上游协议按其自身校验供应商，可被�
   ];
   assert.deepEqual(filterCandidates(list, base).map((c) => c.modelId), ["claude"]);
   assert.deepEqual(filterCandidates(list, { ...base, apiType: "anthropic_messages" }).map((c) => c.modelId), ["claude", "plain"]);
+});
+
+test("能力：联网搜索请求只命中已开启该能力的模型", () => {
+  const list = [cand("off"), cand("on", { supportsWebSearch: true })];
+  assert.deepEqual(filterCandidates(list, base).map((c) => c.modelId), ["off", "on"]);
+  assert.deepEqual(filterCandidates(list, { ...base, requiresWebSearch: true }).map((c) => c.modelId), ["on"]);
 });
 
 test("协议族：文本请求不会命中图片模型，图片请求也不会命中文本模型", () => {

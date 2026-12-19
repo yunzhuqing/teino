@@ -125,6 +125,8 @@ export const models = pgTable(
     upstreamModel: text("upstream_model"),
     /** 调用上游使用的协议；为空则沿用请求协议（透传）。与请求协议不同时网关自动转换 */
     apiType: apiTypeEnum("api_type"),
+    /** 是否允许该模型接收联网搜索请求；启用后按上游协议转换为对应的原生搜索参数 */
+    supportsWebSearch: boolean("supports_web_search").notNull().default(false),
     /** 转换为 Anthropic Messages 且调用方未传 max_tokens 时使用；为空则用全局默认值 */
     defaultMaxTokens: integer("default_max_tokens"),
     /** 数值越大优先级越高 */

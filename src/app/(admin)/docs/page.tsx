@@ -190,7 +190,10 @@ const res = await client.responses.create({
             </li>
             <li>推理内容（thinking / reasoning）跨协议时丢弃；同协议透传不受影响。</li>
             <li>
-              以下字段跨协议时<b>直接返回 400</b>：previous_response_id、conversation、store: true、background、include（除 reasoning.encrypted_content）、text.format 结构化输出、内置工具（web_search、file_search、MCP 等）、response_format、logprobs、logit_bias、n &gt; 1、presence / frequency_penalty、top_k、音频与文件输入。Responses 上游不支持停止词。
+              模型可开启「支持联网搜索」。请求显式启用搜索时只路由到已开启该能力的模型；跨协议会转换为对应上游的联网搜索参数，未开启时返回 400。
+            </li>
+            <li>
+              以下字段跨协议时<b>直接返回 400</b>：previous_response_id、conversation、store: true、background、include（除 reasoning.encrypted_content）、text.format 结构化输出、其他内置工具（file_search、MCP 等）、response_format、logprobs、logit_bias、n &gt; 1、presence / frequency_penalty、top_k、音频与文件输入。Responses 上游不支持停止词。
             </li>
             <li>
               响应头 <code className="font-mono text-violet-700">x-gateway-upstream-api</code> 标明转换后的上游协议，请求日志「接口」列显示转换方向。

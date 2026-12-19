@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildUpstreamRequest, convertErrorBody, convertResponse, convertStream, parseClientRequest } from "./convert";
 import { UnsupportedFieldError, type Obj } from "./ir";
+import { requestUsesWebSearch } from "./protocol";
 import { formatSse, parseSseStream, type SseEvent } from "./sse";
 
 const weatherTool = { type: "object", properties: { city: { type: "string" } }, required: ["city"] };
@@ -483,9 +484,11 @@ test("跨协议：Responses 结构化输出、reasoning.effort、web_search 与 
   const gem25 = buildUpstreamRequest("gemini_generate_content", ir, "gemini-2.5-pro", 4096);
   assert.deepEqual((gem25.generationConfig as Obj).thinkingConfig, { thinkingBudget: 24576 });
 
-  // 3) 带 web_search 发往 Chat / Anthropic 应明确报错
-  assert.throws(() => buildUpstreamRequest("openai_chat", ir, "gpt-5", 4096), /web_search/);
-  assert.throws(() => buildUpstreamRequest("anthropic_messages", ir, "claude-opus-5-5", 4096), /web_search/);
+  // 3) 带 web_search 时按各上游协议转换为原生搜索参数
+  const chatSearch = buildUpstreamRequest("openai_chat", ir, "gpt-5-search-api", 4096);
+  assert.deepEqual(chatSearch.web_search_options, {});
+  const anthSearch = buildUpstreamRequest("anthropic_messages", ir, "claude-opus-5-5", 4096);
+  assert.deepEqual(anthSearch.tools, [{ type: "web_search_20250305", name: "web_search" }]);
 
   // 4) 不带 web_search 时，Chat 与 Anthropic 都能正确映射结构化输出、reasoning 与 PDF
   const noSearch = { ...ir, webSearch: undefined };
@@ -501,6 +504,98 @@ test("跨协议：Responses 结构化输出、reasoning.effort、web_search 与 
     source: { type: "base64", media_type: "application/pdf", data: "JVBERi0=" },
     title: "doc.pdf",
   });
+});
+
+test("跨协议：Chat / Anthropic 的联网搜索请求可转换为其他上游协议", () => {
+  const chatIr = parseClientRequest("openai_chat", {
+    model: "m",
+    messages: [{ role: "user", content: "今天新闻" }],
+    web_search_options: { search_context_size: "medium" },
+  });
+  assert.equal(chatIr.webSearch, true);
+  assert.deepEqual(buildUpstreamRequest("openai_responses", chatIr, "gpt-5", 4096).tools, [{ type: "web_search_preview" }]);
+
+  const anthropicIr = parseClientRequest("anthropic_messages", {
+    model: "m",
+    max_tokens: 100,
+    messages: [{ role: "user", content: "今天新闻" }],
+    tools: [{ type: "web_search_20250305", name: "web_search" }],
+  });
+  assert.equal(anthropicIr.webSearch, true);
+  assert.deepEqual((anthropicIr.tools as unknown[]).length, 0);
+  assert.deepEqual(buildUpstreamRequest("gemini_generate_content", anthropicIr, "gemini-2.5-pro", 4096).tools, [
+    { googleSearch: {} },
+  ]);
+});
+
+test("模型能力：识别四种请求协议中的联网搜索", () => {
+  assert.equal(requestUsesWebSearch("openai_chat", { web_search_options: {} }), true);
+  assert.equal(requestUsesWebSearch("openai_responses", { tools: [{ type: "web_search_preview" }] }), true);
+  assert.equal(
+    requestUsesWebSearch("anthropic_messages", { tools: [{ type: "web_search_20250305", name: "web_search" }] }),
+    true,
+  );
+  assert.equal(requestUsesWebSearch("gemini_generate_content", { tools: [{ googleSearch: {} }] }), true);
+  assert.equal(requestUsesWebSearch("openai_chat", { messages: [] }), false);
+});
+
+test("跨协议：Anthropic 联网搜索响应中的服务端搜索块不会阻断转换", async () => {
+  const response = convertResponse(
+    "anthropic_messages",
+    "openai_chat",
+    {
+      id: "msg_search",
+      type: "message",
+      role: "assistant",
+      model: "claude",
+      content: [
+        { type: "server_tool_use", id: "srv_1", name: "web_search", input: { query: "新闻" } },
+        { type: "web_search_tool_result", tool_use_id: "srv_1", content: [] },
+        { type: "text", text: "这是搜索结果" },
+      ],
+      stop_reason: "end_turn",
+      usage: { input_tokens: 10, output_tokens: 5 },
+    },
+    { model: "claude", request: {} },
+  );
+  assert.equal(((response.choices as Obj[])[0].message as Obj).content, "这是搜索结果");
+
+  const sseEvent = (event: string, data: Obj) => formatSse({ event, data: JSON.stringify(data) });
+  const raw =
+    sseEvent("message_start", { type: "message_start", message: { id: "msg_search", usage: {} } }) +
+    sseEvent("content_block_start", {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "server_tool_use", id: "srv_1", name: "web_search", input: {} },
+    }) +
+    sseEvent("content_block_stop", { type: "content_block_stop", index: 0 }) +
+    sseEvent("content_block_start", {
+      type: "content_block_start",
+      index: 1,
+      content_block: { type: "web_search_tool_result", tool_use_id: "srv_1", content: [] },
+    }) +
+    sseEvent("content_block_stop", { type: "content_block_stop", index: 1 }) +
+    sseEvent("content_block_start", {
+      type: "content_block_start",
+      index: 2,
+      content_block: { type: "text", text: "" },
+    }) +
+    sseEvent("content_block_delta", {
+      type: "content_block_delta",
+      index: 2,
+      delta: { type: "text_delta", text: "这是搜索结果" },
+    }) +
+    sseEvent("content_block_stop", { type: "content_block_stop", index: 2 }) +
+    sseEvent("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 5 } }) +
+    sseEvent("message_stop", { type: "message_stop" });
+  const { stream, done } = convertStream("anthropic_messages", "openai_chat", streamOf(raw), {
+    model: "claude",
+    request: {},
+  });
+  const chunks = json(await collect(stream));
+  const text = chunks.flatMap((c) => (c.choices as Obj[]).map((ch) => (ch.delta as Obj).content ?? "")).join("");
+  assert.equal(text, "这是搜索结果");
+  assert.equal((await done).usage.outputTokens, 5);
 });
 
 test("跨协议：Responses allowed_tools 白名单、parallel_tool_calls 与 custom 工具往返", () => {

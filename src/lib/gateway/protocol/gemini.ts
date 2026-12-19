@@ -105,7 +105,7 @@ function parseTools(rawTools: unknown): { tools: IrTool[]; webSearch: boolean } 
   let webSearch = false;
   for (const t of asArray(rawTools)) {
     if (!isObj(t)) throw new InvalidRequestError("tools 项必须是对象");
-    if (present(t, "googleSearch") || present(t, "google_search") || present(t, "googleSearchRetrieval") || present(t, "google_search_retrieval")) {
+    if (hasWebSearch(t)) {
       webSearch = true;
     }
     if (present(t, "codeExecution") || present(t, "code_execution")) {
@@ -126,6 +126,15 @@ function parseTools(rawTools: unknown): { tools: IrTool[]; webSearch: boolean } 
     }
   }
   return { tools: out, webSearch };
+}
+
+function hasWebSearch(t: Obj): boolean {
+  return (
+    present(t, "googleSearch") ||
+    present(t, "google_search") ||
+    present(t, "googleSearchRetrieval") ||
+    present(t, "google_search_retrieval")
+  );
 }
 
 function buildThinkingConfig(effort: IrReasoningEffort, model: string): Obj {
@@ -271,6 +280,10 @@ function finishReasonOf(stop: IrStopReason): string {
 }
 
 export const geminiCodec: Codec = {
+  usesWebSearch(body) {
+    return asArray(body.tools).some((t) => isObj(t) && hasWebSearch(t));
+  },
+
   parseRequest(body) {
     for (const f of UNSUPPORTED_TOP) if (present(body, f)) throw new UnsupportedFieldError(f);
 

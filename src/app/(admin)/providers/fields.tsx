@@ -99,6 +99,7 @@ interface ModelValue {
   name: string;
   upstreamModel: string | null;
   apiType: ApiType | null;
+  supportsWebSearch: boolean;
   defaultMaxTokens: number | null;
   priority: number;
   weight: number;
@@ -170,6 +171,20 @@ export function ModelFields({
           </select>
         </label>
       </div>
+      <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-zinc-900/10 bg-white/60 p-3 transition has-checked:border-violet-500/40 has-checked:bg-violet-500/10">
+        <input
+          name="supportsWebSearch"
+          type="checkbox"
+          defaultChecked={model?.supportsWebSearch ?? false}
+          className="mt-0.5 size-4 accent-violet-500"
+        />
+        <span>
+          <span className="block text-sm text-zinc-800">支持联网搜索</span>
+          <span className="block text-xs leading-5 text-zinc-500">
+            请求显式启用搜索时才生效；跨协议时自动转换为当前上游协议的搜索参数。
+          </span>
+        </span>
+      </label>
 
       <section className="space-y-4 border-y border-zinc-900/10 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

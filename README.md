@@ -52,7 +52,8 @@ AI 网关，基于 Next.js 16 (App Router) + TypeScript + Drizzle ORM + Neon Pos
 - 覆盖文本、图片、system、函数工具 / tool_choice / 工具结果、temperature、top_p、停止词、max_tokens，以及完整的 SSE 流式事件
 - 转换为 Anthropic 且未传 `max_tokens` 时，依次使用模型的 `defaultMaxTokens`、`GATEWAY_DEFAULT_MAX_TOKENS`（默认 4096）
 - 推理内容（thinking / reasoning）跨协议时丢弃，同协议透传不受影响
-- 无法跨协议表达的字段直接返回 400，不静默忽略：`previous_response_id`、`conversation`、`store: true`、`background`、`include`（`reasoning.encrypted_content` 除外）、`text.format`、内置工具、`response_format`、`logprobs`、`logit_bias`、`n > 1`、`presence/frequency_penalty`、`top_k`、音频与文件输入；Responses 上游不支持停止词
+- 模型可配置是否「支持联网搜索」。请求显式启用搜索时只路由到已开启该能力的模型；跨协议会按上游协议转换：Responses `web_search_preview`、Gemini `googleSearch`、Chat Completions `web_search_options`、Anthropic `web_search_20250305`
+- 无法跨协议表达的字段直接返回 400，不静默忽略：`previous_response_id`、`conversation`、`store: true`、`background`、`include`（`reasoning.encrypted_content` 除外）、`text.format`、其他内置工具、`response_format`、`logprobs`、`logit_bias`、`n > 1`、`presence/frequency_penalty`、`top_k`、音频与文件输入；Responses 上游不支持停止词
 - 上游错误体会改写为客户端协议的错误格式；响应头 `x-gateway-upstream-api` 标明上游协议
 
 ## 本地开发

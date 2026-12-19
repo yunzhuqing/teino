@@ -71,6 +71,13 @@
       "when": 1797076986637,
       "tag": "0009_late_wither",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797516411347,
+      "tag": "0010_familiar_grandmaster",
+      "breakpoints": true
     }
   ]
 }

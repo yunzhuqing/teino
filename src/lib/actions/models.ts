@@ -61,6 +61,7 @@ const modelSchema = z.object({
     .union([z.enum(API_TYPES), z.literal("")])
     .optional()
     .transform((v) => v || null),
+  supportsWebSearch: z.unknown().optional().transform((v) => v === "on"),
   defaultMaxTokens: z
     .string()
     .trim()

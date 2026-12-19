@@ -23,6 +23,8 @@ export interface RouteCandidate {
   modelApiType: ApiType | null;
   priority: number;
   weight: number;
+  /** 该模型是否声明支持联网搜索 */
+  supportsWebSearch: boolean;
   modelEnabled: boolean;
   modelTagIds: readonly string[];
   provider: {
@@ -37,6 +39,8 @@ export interface RouteCandidate {
 export interface RouteRequest {
   model: string;
   apiType: ApiType;
+  /** 请求显式启用了联网搜索，只允许具备该能力的模型命中 */
+  requiresWebSearch?: boolean;
   /** API Key ∪ 用户 的标签 */
   callerTagIds: readonly string[];
   /** 请求头要求的标签（已解析为 id）；包含未知标签时应传入无法匹配的值 */
@@ -63,6 +67,7 @@ export function filterCandidates<T extends RouteCandidate>(candidates: readonly 
 
   return candidates.filter((c) => {
     if (c.modelName !== req.model || !c.modelEnabled) return false;
+    if (req.requiresWebSearch && !c.supportsWebSearch) return false;
     const upstream = upstreamApiType(c, req.apiType);
     if (!isProtocolFamilyCompatible(upstream, req.apiType)) return false;
     if (!c.provider.enabled || !c.provider.apiTypes.includes(upstream)) return false;

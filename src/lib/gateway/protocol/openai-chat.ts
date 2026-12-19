@@ -21,10 +21,13 @@ import type { SseEvent } from "../sse";
 import { fileFromData, fileToDataUrl, imageFromUrl, imageToUrl, parseJson, parseReasoningEffort, sse, UpstreamStreamError, type Codec } from "./shared";
 
 /** 存在即不支持（会改变输出语义，IR 无法表达） */
-const UNSUPPORTED = ["logit_bias", "top_logprobs", "audio", "prediction", "web_search_options", "functions", "function_call"];
+const UNSUPPORTED = ["logit_bias", "top_logprobs", "audio", "prediction", "functions", "function_call"];
 
 function rejectUnsupported(body: Obj) {
   for (const f of UNSUPPORTED) if (present(body, f)) throw new UnsupportedFieldError(f);
+  if (present(body, "web_search_options") && !isObj(body.web_search_options)) {
+    throw new InvalidRequestError("web_search_options 必须是对象");
+  }
   if (body.logprobs === true) throw new UnsupportedFieldError("logprobs");
   if ((num(body.n) ?? 1) > 1) throw new UnsupportedFieldError("n", "仅支持 n=1");
   for (const f of ["presence_penalty", "frequency_penalty"]) if ((num(body[f]) ?? 0) !== 0) throw new UnsupportedFieldError(f);
@@ -169,6 +172,10 @@ function buildMessages(ir: { system: IrPart[]; messages: IrMessage[] }): Obj[] {
 }
 
 export const openaiChatCodec: Codec = {
+  usesWebSearch(body) {
+    return present(body, "web_search_options");
+  },
+
   parseRequest(body) {
     rejectUnsupported(body);
     const system: IrPart[] = [];
@@ -229,6 +236,7 @@ export const openaiChatCodec: Codec = {
       parallelToolCalls: typeof body.parallel_tool_calls === "boolean" ? body.parallel_tool_calls : undefined,
       responseFormat: parseResponseFormat(body.response_format),
       reasoningEffort: parseReasoningEffort(body.reasoning_effort),
+      webSearch: present(body, "web_search_options") || undefined,
       maxTokens: num(body.max_completion_tokens) ?? num(body.max_tokens),
       temperature: num(body.temperature),
       topP: num(body.top_p),
@@ -238,8 +246,8 @@ export const openaiChatCodec: Codec = {
   },
 
   buildRequest(ir, model) {
-    if (ir.webSearch) throw new UnsupportedFieldError("tools.web_search", "Chat Completions 上游不支持通用联网搜索工具");
     const out: Obj = { model, messages: buildMessages(ir) };
+    if (ir.webSearch) out.web_search_options = {};
     if (ir.tools.length) {
       out.tools = ir.tools.map((t) => ({
         type: "function",
