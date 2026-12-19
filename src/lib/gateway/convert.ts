@@ -1,6 +1,6 @@
 import type { ApiType } from "../db/schema";
 import type { IrRequest, IrResponse, IrStreamEvent, IrUsage, Obj } from "./ir";
-import { CODECS, extractErrorMessage, type EncodeContext, type TextApiType } from "./protocol";
+import { CODECS, extractErrorMessage, type DeepSeekReplay, type EncodeContext, type TextApiType } from "./protocol";
 import { parseSseStream, serializeSse } from "./sse";
 import { errorBody } from "./upstream";
 
@@ -15,9 +15,9 @@ export function parseClientRequest(apiType: TextApiType, body: Obj): IrRequest {
 }
 
 /** 由 IR 构建发往上游的请求体；Anthropic 要求 max_tokens 必填，缺省时用兜底值 */
-export function buildUpstreamRequest(apiType: TextApiType, ir: IrRequest, upstreamModel: string, defaultMaxTokens: number): Obj {
+export function buildUpstreamRequest(apiType: TextApiType, ir: IrRequest, upstreamModel: string, defaultMaxTokens: number, replay?: DeepSeekReplay): Obj {
   const withMax = apiType === "anthropic_messages" && ir.maxTokens === undefined ? { ...ir, maxTokens: defaultMaxTokens } : ir;
-  return CODECS[apiType].buildRequest(withMax, upstreamModel);
+  return CODECS[apiType].buildRequest(withMax, upstreamModel, replay);
 }
 
 /** 推理内容跨协议无法搬运（签名 / 加密），统一丢弃 */
@@ -26,7 +26,8 @@ function stripReasoning(ir: IrResponse): IrResponse {
 }
 
 export function convertResponse(upstream: TextApiType, client: TextApiType, body: unknown, ctx: EncodeContext): Obj {
-  return CODECS[client].buildResponse(stripReasoning(CODECS[upstream].parseResponse(body)), ctx);
+  const ir = CODECS[upstream].parseResponse(body);
+  return CODECS[client].buildResponse(ctx.deepSeekReplay ? ir : stripReasoning(ir), ctx);
 }
 
 /** 丢弃推理块并把剩余块的 index 重排为连续值 */
@@ -84,7 +85,8 @@ export function convertStream(
   let streamError: string | undefined;
 
   async function* pipeline() {
-    const ir = tapUsage(dropReasoningEvents(CODECS[upstream].decodeStream(parseSseStream(body))), usage);
+    const events = CODECS[upstream].decodeStream(parseSseStream(body));
+    const ir = tapUsage(ctx.deepSeekReplay ? events : dropReasoningEvents(events), usage);
     try {
       yield* target.encodeStream(ir, ctx);
     } catch (err) {

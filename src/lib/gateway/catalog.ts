@@ -1,8 +1,8 @@
 import "server-only";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { apiKeys, entityTags, models, modelPrices, providers, users, type BillingMode, type BillingUnit, type CurrencyCode } from "../db/schema";
-import { ALL_PERIOD, type PriceTier } from "../billing/pricing";
+import type { PriceTier } from "../billing/pricing";
 import { isVisibleTo, type RouteCandidate } from "./routing";
 
 export interface CatalogEntry extends RouteCandidate {
@@ -10,6 +10,7 @@ export interface CatalogEntry extends RouteCandidate {
   billingUnit: BillingUnit;
   currency: CurrencyCode | null;
   discount: string;
+  conditional: boolean;
   prices: PriceTier[];
 }
 
@@ -33,6 +34,7 @@ export async function loadCatalog(): Promise<CatalogEntry[]> {
         billingUnit: models.billingUnit,
         currency: models.currency,
         discount: models.discount,
+        conditional: sql<boolean>`${models.billingRules} is not null`,
         providerId: providers.id,
         providerName: providers.name,
         providerEnabled: providers.enabled,
@@ -90,6 +92,7 @@ export async function loadCatalog(): Promise<CatalogEntry[]> {
     billingUnit: r.billingUnit,
     currency: r.currency,
     discount: r.discount,
+    conditional: r.conditional,
     prices: pricesOf.get(r.modelId) ?? [],
     provider: {
       id: r.providerId,
@@ -104,12 +107,6 @@ export async function loadCatalog(): Promise<CatalogEntry[]> {
 /** 任一调用方标签组能用到即可见；tagSets 为空数组表示没有调用方 */
 export function visibleEntries<T extends RouteCandidate>(catalog: readonly T[], tagSets: readonly (readonly string[])[]): T[] {
   return catalog.filter((c) => tagSets.some((tags) => isVisibleTo(c, tags)));
-}
-
-/** 价格展示用的基准档：兜底时段、起始上下文区间（多数模型只有这一档） */
-export function basePriceTier(prices: readonly PriceTier[]): PriceTier | null {
-  const sorted = [...prices].sort((a, b) => Number(a.period !== ALL_PERIOD) - Number(b.period !== ALL_PERIOD) || a.contextMin - b.contextMin);
-  return sorted[0] ?? null;
 }
 
 /** Key 的调用方标签 = Key 标签 ∪ 所属用户标签（与路由一致） */

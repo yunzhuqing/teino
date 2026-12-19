@@ -22,8 +22,8 @@ import { fileFromData, fileToDataUrl, imageFromUrl, imageToUrl, parseJson, parse
 
 /** 依赖 OpenAI 服务端状态或专有能力，跨协议无法实现 */
 const UNSUPPORTED = ["previous_response_id", "conversation", "prompt", "top_logprobs", "max_tool_calls"];
-/** include 中允许出现的项（推理内容跨协议本就丢弃，请求它无害） */
-const HARMLESS_INCLUDE = new Set(["reasoning.encrypted_content"]);
+/** include 中允许出现的项 */
+const SUPPORTED_INCLUDE = new Set(["reasoning.encrypted_content"]);
 const WEB_SEARCH_TYPES = new Set(["web_search", "web_search_preview", "web_search_preview_2025_03_11"]);
 
 function rejectUnsupported(body: Obj) {
@@ -31,7 +31,7 @@ function rejectUnsupported(body: Obj) {
   if (body.store === true) throw new UnsupportedFieldError("store", "跨协议调用无法在服务端保存响应，请传 store: false");
   if (body.background === true) throw new UnsupportedFieldError("background");
   if (body.truncation === "auto") throw new UnsupportedFieldError("truncation");
-  const include = asArray(body.include).find((i) => !HARMLESS_INCLUDE.has(String(i)));
+  const include = asArray(body.include).find((i) => !SUPPORTED_INCLUDE.has(String(i)));
   if (include !== undefined) throw new UnsupportedFieldError(`include: ${String(include)}`);
   const format = isObj(body.text) && isObj(body.text.format) ? body.text.format.type : undefined;
   if (format !== undefined && format !== "text" && format !== "json_object" && format !== "json_schema") {
@@ -193,6 +193,10 @@ function stopFromResponse(r: Obj, hasToolUse: boolean): IrStopReason {
   return hasToolUse ? "tool_use" : "end_turn";
 }
 
+function reasoningItem(id: string, encrypted?: string) {
+  return { id, type: "reasoning", summary: [], ...(encrypted ? { encrypted_content: encrypted } : {}) };
+}
+
 function messageItem(id: string, text: string, status = "completed") {
   return { id, type: "message", status, role: "assistant", content: [{ type: "output_text", text, annotations: [] }] };
 }
@@ -235,21 +239,30 @@ export const openaiResponsesCodec: Codec = {
     const messages: IrMessage[] = [];
     const input = typeof body.input === "string" ? [{ type: "message", role: "user", content: body.input }] : asArray(body.input);
 
+    let pendingReasoning: string | undefined;
     input.forEach((item, i) => {
       if (!isObj(item)) throw new InvalidRequestError(`input[${i}] 必须是对象`);
       const where = `input[${i}]`;
       const type = item.type ?? (item.role ? "message" : undefined);
+      if (type === "reasoning") {
+        pendingReasoning = str(item.encrypted_content);
+        return;
+      }
+      const replay = pendingReasoning ? { encryptedReasoning: pendingReasoning } : {};
+      pendingReasoning = undefined;
       switch (type) {
         case "message": {
           const content = parseContent(item.content, where);
           if (item.role === "system" || item.role === "developer") system.push(...content);
-          else if (item.role === "user" || item.role === "assistant") messages.push({ role: item.role, content });
+          else if (item.role === "user") messages.push({ role: item.role, content });
+          else if (item.role === "assistant") messages.push({ role: item.role, content, ...replay });
           else throw new InvalidRequestError(`${where}.role 不合法`);
           break;
         }
         case "function_call":
           messages.push({
             role: "assistant",
+            ...replay,
             content: [
               {
                 type: "tool_use",
@@ -263,6 +276,7 @@ export const openaiResponsesCodec: Codec = {
         case "custom_tool_call":
           messages.push({
             role: "assistant",
+            ...replay,
             content: [
               {
                 type: "tool_use",
@@ -280,8 +294,6 @@ export const openaiResponsesCodec: Codec = {
             content: [{ type: "tool_result", toolUseId: str(item.call_id) ?? "", content: parseContent(item.output ?? "", where) }],
           });
           break;
-        case "reasoning":
-          break; // 推理项跨协议丢弃
         default:
           throw new UnsupportedFieldError(`${where}.type=${String(type)}`);
       }
@@ -470,6 +482,11 @@ export const openaiResponsesCodec: Codec = {
   buildResponse(ir, ctx) {
     const origins = buildToolOriginMap(ctx.request.tools);
     const output: Obj[] = [];
+    if (ctx.deepSeekReplay) {
+      for (const p of ir.content) {
+        if (p.type === "reasoning") output.push(reasoningItem(genId("rs"), ctx.deepSeekReplay.seal(p.text)));
+      }
+    }
     const text = textOf(ir.content);
     if (text) output.push(messageItem(genId("msg"), text));
     for (const p of ir.content) {
@@ -587,7 +604,7 @@ export const openaiResponsesCodec: Codec = {
     const output: Obj[] = [];
     const blocks = new Map<
       number,
-      { outputIndex: number; itemId: string; kind: "text" | "tool"; buf: string; callId: string; name: string; namespace?: string; custom?: boolean }
+      { outputIndex: number; itemId: string; kind: "text" | "tool" | "reasoning"; buf: string; callId: string; name: string; namespace?: string; custom?: boolean }
     >();
     let stopReason: IrStopReason = "end_turn";
     const usage: IrUsage = {};
@@ -604,7 +621,11 @@ export const openaiResponsesCodec: Codec = {
         case "block_start": {
           const outputIndex = output.length;
           output.push({}); // 占位，block_stop 时填入完成态
-          if (ev.part.type === "tool_use") {
+          if (ev.part.type === "reasoning") {
+            const itemId = genId("rs");
+            blocks.set(ev.index, { outputIndex, itemId, kind: "reasoning", buf: "", callId: "", name: "" });
+            yield emit("response.output_item.added", { output_index: outputIndex, item: reasoningItem(itemId) });
+          } else if (ev.part.type === "tool_use") {
             const origin = origins.get(ev.part.name);
             const name = origin?.name ?? ev.part.name;
             const namespace = origin?.namespace;
@@ -633,6 +654,11 @@ export const openaiResponsesCodec: Codec = {
           }
           break;
         }
+        case "reasoning_delta": {
+          const b = blocks.get(ev.index);
+          if (b?.kind === "reasoning") b.buf += ev.text;
+          break;
+        }
         case "text_delta": {
           const b = blocks.get(ev.index);
           if (!b) break;
@@ -652,7 +678,9 @@ export const openaiResponsesCodec: Codec = {
         case "block_stop": {
           const b = blocks.get(ev.index);
           if (!b) break;
-          if (b.kind === "tool") {
+          if (b.kind === "reasoning") {
+            output[b.outputIndex] = reasoningItem(b.itemId, ctx.deepSeekReplay?.seal(b.buf));
+          } else if (b.kind === "tool") {
             const args = b.buf || "{}";
             if (b.custom) {
               let inputStr = args;

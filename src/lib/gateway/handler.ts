@@ -6,13 +6,14 @@ import { extractGatewayFacts } from "../billing/facts";
 import { formatCredit, parseCredit } from "../billing/money";
 import { selectPeriod } from "../billing/pricing";
 import type { UsageMetrics } from "../billing/rules";
-import { sha256 } from "../crypto";
+import { decrypt, encrypt, sha256 } from "../crypto";
 import { buildUpstreamRequest, convertErrorBody, convertResponse, convertStream, parseClientRequest } from "./convert";
 import { callUpstream, errorResponse, extractKey, parseJsonObject, pickHeaders } from "./http";
 import type { IrRequest } from "./ir";
-import { requestUsesWebSearch, type TextApiType } from "./protocol";
+import { requestUsesWebSearch, type DeepSeekReplay, type TextApiType } from "./protocol";
 import { writeLog, type LogEntry } from "./logs";
 import { loadRoutingContext, toBillingTarget, type CandidateWithSecret } from "./repository";
+import { requestLogMetadata } from "./request-host";
 import { planRoute, upstreamApiType } from "./routing";
 import { isRetryableStatus, mergeUsage, tapSseUsage, type Usage } from "./upstream";
 
@@ -23,6 +24,23 @@ const TAG_HEADER = "x-gateway-tags";
 const PRIORITY_FIELDS = ["service_tier", "priority", "x-gateway-priority"];
 
 const errMsg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** 不在 Worker 中保存会话；用 GCM 附加认证数据隔离不同 Key、供应商和模型。 */
+function deepSeekReplayFor(target: CandidateWithSecret, apiKeyId: string): DeepSeekReplay | undefined {
+  if (!/^https:\/\/api\.deepseek\.com(?::443)?(?:\/|$)/i.test(target.provider.baseUrl)) return;
+  const context = JSON.stringify(["deepseek-replay-v1", apiKeyId, target.provider.id, target.upstreamModel]);
+  return {
+    seal: (text) => encrypt(text, context),
+    open(token) {
+      try {
+        return decrypt(token, context);
+      } catch {
+        // 旧会话或其他路由的密文不能作为 DeepSeek 的推理内容。
+        return undefined;
+      }
+    },
+  };
+}
 
 /** 从请求体或请求头里取请求声明的优先级档位 */
 function readPriorityTier(req: Request, body: Record<string, unknown>): string | null {
@@ -78,6 +96,7 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
   let plan = planRoute(candidates, routeRequest);
 
   const log: LogEntry = {
+    ...requestLogMetadata(req),
     apiKeyId: caller.apiKeyId,
     userId: caller.userId,
     providerId: null,
@@ -220,17 +239,19 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
   }
 
   let lastFailure: { status: number; text: string; headers: Headers } | null = null;
-  const ctx = { model, request: body };
 
   for (const target of plan) {
     // 路由已按协议族过滤：文本请求不会命中图片模型
     const upstream = upstreamApiType(target, apiType) as TextApiType;
     const converting = upstream !== apiType;
+    const deepSeekReplay = apiType === "openai_responses" && upstream === "openai_chat"
+      ? deepSeekReplayFor(target, caller.apiKeyId) : undefined;
+    const ctx = { model, request: body, deepSeekReplay };
 
     let upstreamBody: Record<string, unknown>;
     if (converting) {
       try {
-        upstreamBody = buildUpstreamRequest(upstream, ir!, target.upstreamModel, target.defaultMaxTokens ?? DEFAULT_MAX_TOKENS);
+        upstreamBody = buildUpstreamRequest(upstream, ir!, target.upstreamModel, target.defaultMaxTokens ?? DEFAULT_MAX_TOKENS, deepSeekReplay);
       } catch (err) {
         // 该上游协议无法表达此请求（如 Responses 不支持停止词），换下一个
         requestError = errMsg(err);

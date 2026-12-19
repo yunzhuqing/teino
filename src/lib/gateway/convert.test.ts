@@ -642,3 +642,66 @@ test("跨协议：Responses allowed_tools 白名单、parallel_tool_calls 与 cu
   assert.equal(item.name, "run_sql");
   assert.equal(item.input, "SELECT 2");
 });
+
+// 用不透明标记模拟绑定当前路由的密文，不依赖服务端密钥。
+const deepSeekReplay = {
+  seal(text: string) {
+    assert.equal(text, "part 1 / part 2");
+    return "opaque-token";
+  },
+  open: (token: string) => token === "opaque-token" ? "part 1 / part 2" : undefined,
+};
+const deepSeekCtx = { model: "deepseek-flash", request: { include: ["reasoning.encrypted_content"] }, deepSeekReplay };
+const deepSeekCall = { id: "c1", type: "function", function: { name: "weather", arguments: "{}" } };
+const deepSeekResult = { type: "function_call_output", call_id: "c1", output: "sunny" };
+
+function replayRequest(items: Obj[], effort = "high") {
+  const ir = parseClientRequest("openai_responses", {
+    input: [{ role: "user", content: "weather?" }, ...items], reasoning: { effort },
+  });
+  return buildUpstreamRequest("openai_chat", ir, deepSeekCtx.model, 4096, deepSeekReplay);
+}
+
+test("DeepSeek：流式 Responses 加密回传完整推理，下一次工具调用还原 reasoning_content", async () => {
+  const deltas = [{ reasoning_content: "part 1" }, { reasoning_content: " / part 2" }, { tool_calls: [{ index: 0, ...deepSeekCall }] }];
+  const raw = deltas.map((delta) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`).join("") + "data: [DONE]\n\n";
+  const { stream, done } = convertStream("openai_chat", "openai_responses", streamOf(raw), deepSeekCtx);
+  const events = json(await collect(stream));
+  assert.equal((await done).error, undefined);
+  assert.doesNotMatch(JSON.stringify(events), /part 1|part 2/);
+  const output = events.filter((e) => e.type === "response.output_item.done").map((e) => e.item as Obj);
+  assert.deepEqual(output.map((item) => item.type), ["reasoning", "function_call"]);
+  assert.equal(output[0].encrypted_content, "opaque-token");
+  assert.deepEqual((events.at(-1)!.response as Obj).output, output);
+  const request = replayRequest([...output, deepSeekResult]);
+  assert.deepEqual((request.messages as Obj[])[1], {
+    role: "assistant", content: null, reasoning_content: "part 1 / part 2", tool_calls: [deepSeekCall],
+  });
+  assert.equal(request.thinking, undefined);
+  assert.equal(request.reasoning_effort, "high");
+});
+
+test("DeepSeek：非流式消息和并行工具共享同一推理项，其他路由仍丢弃推理", () => {
+  const message = { reasoning_content: "part 1 / part 2", content: "checking", tool_calls: [deepSeekCall, { ...deepSeekCall, id: "c2" }] };
+  const body = { choices: [{ message, finish_reason: "tool_calls" }] };
+  const output = convertResponse("openai_chat", "openai_responses", body, deepSeekCtx).output as Obj[];
+  assert.doesNotMatch(JSON.stringify(output), /part 1|part 2/);
+  const request = replayRequest([...output, deepSeekResult, { ...deepSeekResult, call_id: "c2" }]);
+  assert.deepEqual((request.messages as Obj[])[1], { role: "assistant", ...message });
+  const other = convertResponse("openai_chat", "openai_responses", body, { model: "m", request: {} });
+  assert.doesNotMatch(JSON.stringify(other), /reasoning"|encrypted_content|part 1/);
+  const ir = parseClientRequest("openai_responses", { input: output });
+  assert.doesNotMatch(JSON.stringify(buildUpstreamRequest("openai_chat", ir, "m", 4096)), /opaque-token|reasoning_content/);
+});
+
+test("DeepSeek：缺失或不可解密的工具推理仅在当前轮降级，显式 none 关闭思考", () => {
+  const call = { type: "function_call", call_id: "c1", name: "weather", arguments: "{}" };
+  for (const history of [[call, deepSeekResult], [{ type: "reasoning", encrypted_content: "foreign" }, call, deepSeekResult]]) {
+    const request = replayRequest(history);
+    assert.deepEqual(request.thinking, { type: "disabled" });
+    assert.equal(request.reasoning_effort, undefined);
+    assert.doesNotMatch(JSON.stringify(request), /foreign|reasoning_content/);
+    assert.equal(replayRequest([...history, { role: "assistant", content: "sunny" }, { role: "user", content: "again" }]).thinking, undefined);
+  }
+  assert.deepEqual(replayRequest([], "none").thinking, { type: "disabled" });
+});

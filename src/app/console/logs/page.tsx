@@ -51,6 +51,7 @@ export default async function MyLogsPage({ searchParams }: { searchParams: Searc
                   <th>状态</th>
                   <th>模型</th>
                   <th>接口</th>
+                  <th>请求域名</th>
                   <th>API Key</th>
                   <th className="text-right">延迟</th>
                   <th className="text-right">Tokens / 图片</th>
@@ -74,6 +75,9 @@ export default async function MyLogsPage({ searchParams }: { searchParams: Searc
                       {l.stream ? <Pill className="ml-1.5">stream</Pill> : null}
                     </td>
                     <td className="text-xs whitespace-nowrap text-zinc-500">{API_TYPE_LABELS[l.apiType]}</td>
+                    <td className="max-w-56 truncate font-mono text-xs text-zinc-500" title={l.originalHost ?? undefined}>
+                      {l.originalHost ?? "—"}
+                    </td>
                     <td className="text-xs text-zinc-600">{l.keyName ?? <span className="text-zinc-400">已删除</span>}</td>
                     <td className="text-right tabular-nums text-zinc-700">{formatNumber(l.latencyMs)} ms</td>
                     <td className="text-right text-xs tabular-nums text-zinc-500">

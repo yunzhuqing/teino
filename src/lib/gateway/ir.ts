@@ -21,6 +21,8 @@ export type IrPart =
 export interface IrMessage {
   role: "user" | "assistant";
   content: IrPart[];
+  /** Responses 中紧邻此助手消息的加密推理项；仅原路由可解密 */
+  encryptedReasoning?: string;
 }
 
 export interface IrTool {

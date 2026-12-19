@@ -8,6 +8,10 @@ export interface LogEntry {
   userId: string | null;
   providerId: string | null;
   modelId: string | null;
+  originalHost: string | null;
+  clientIp: string | null;
+  sourceHost: string | null;
+  userAgent: string | null;
   apiType: ApiType;
   /** 发生协议转换时的上游协议 */
   upstreamApiType?: ApiType | null;

@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/ui";
 import { GitBranch } from "lucide-react";
 import { groupByPriority } from "@/lib/gateway/routing";
 import type { getProvidersWithModels } from "@/lib/queries";
@@ -19,7 +20,9 @@ export function RoutingOverview({ providers }: { providers: Providers }) {
       else byName.set(m.name, [entry]);
     }
   }
-  if (byName.size === 0) return null;
+  if (byName.size === 0) {
+    return <section className="glass"><EmptyState icon={<GitBranch className="size-5" />} title="暂无可用路由" hint="请启用供应商及其模型。" /></section>;
+  }
   const names = [...byName.keys()].sort();
 
   return (
@@ -34,7 +37,7 @@ export function RoutingOverview({ providers }: { providers: Providers }) {
           const tiers = groupByPriority(byName.get(name) ?? []);
           return (
             <div key={name} className="rounded-xl border border-zinc-900/8 bg-white/50 p-3.5">
-              <div className="mb-2.5 font-mono text-[13px] font-medium">{name}</div>
+              <div className="mb-2.5 break-all font-mono text-[13px] font-medium">{name}</div>
               <div className="space-y-2.5">
                 {tiers.map((tier, ti) => {
                   const total = tier.items.reduce((s, i) => s + Math.max(0, i.weight), 0);

@@ -21,5 +21,5 @@ export function requestUsesWebSearch(apiType: TextApiType, body: Obj): boolean {
   return CODECS[apiType].usesWebSearch(body);
 }
 
-export type { Codec, EncodeContext } from "./shared";
+export type { Codec, DeepSeekReplay, EncodeContext } from "./shared";
 export { extractErrorMessage, UpstreamStreamError } from "./shared";

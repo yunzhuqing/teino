@@ -10,6 +10,7 @@ import type { ApiType } from "../db/schema";
 import { callUpstream, errorResponse, extractKey, parseJsonObject, pickHeaders } from "./http";
 import { writeLog, type LogEntry } from "./logs";
 import { loadRoutingContext, toBillingTarget, type CandidateWithSecret } from "./repository";
+import { requestLogMetadata } from "./request-host";
 import { planRoute } from "./routing";
 import { isRetryableStatus, mergeUsage, resolveImageOperation, type ImageOperation, type Usage } from "./upstream";
 
@@ -116,6 +117,7 @@ export async function handleImageRequest(
   let plan = planRoute(candidates, { model, apiType: API_TYPE, callerTagIds: caller.tagIds, requiredTagIds }).slice(0, MAX_ATTEMPTS);
 
   const log: LogEntry = {
+    ...requestLogMetadata(req),
     apiKeyId: caller.apiKeyId,
     userId: caller.userId,
     providerId: null,

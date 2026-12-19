@@ -10,6 +10,10 @@ export async function getRecentLogs(limit = 100) {
     .select({
       id: requestLogs.id,
       createdAt: requestLogs.createdAt,
+      originalHost: requestLogs.originalHost,
+      clientIp: requestLogs.clientIp,
+      sourceHost: requestLogs.sourceHost,
+      userAgent: requestLogs.userAgent,
       apiType: requestLogs.apiType,
       upstreamApiType: requestLogs.upstreamApiType,
       model: requestLogs.model,

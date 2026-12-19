@@ -18,7 +18,7 @@ import {
   type Obj,
 } from "../ir";
 import type { SseEvent } from "../sse";
-import { fileFromData, fileToDataUrl, imageFromUrl, imageToUrl, parseJson, parseReasoningEffort, sse, UpstreamStreamError, type Codec } from "./shared";
+import { fileFromData, fileToDataUrl, imageFromUrl, imageToUrl, parseJson, parseReasoningEffort, sse, UpstreamStreamError, type Codec, type DeepSeekReplay } from "./shared";
 
 /** 存在即不支持（会改变输出语义，IR 无法表达） */
 const UNSUPPORTED = ["logit_bias", "top_logprobs", "audio", "prediction", "functions", "function_call"];
@@ -142,7 +142,7 @@ function buildUserParts(parts: IrPart[]): string | Obj[] {
   });
 }
 
-function buildMessages(ir: { system: IrPart[]; messages: IrMessage[] }): Obj[] {
+function buildMessages(ir: { system: IrPart[]; messages: IrMessage[] }, replay?: DeepSeekReplay): Obj[] {
   const out: Obj[] = [];
   const system = textOf(ir.system);
   if (system) out.push({ role: "system", content: system });
@@ -154,7 +154,18 @@ function buildMessages(ir: { system: IrPart[]; messages: IrMessage[] }): Obj[] {
       );
       const text = textOf(m.content);
       if (!text && toolCalls.length === 0) continue;
-      out.push({ role: "assistant", content: text || null, ...(toolCalls.length ? { tool_calls: toolCalls } : {}) });
+      // Responses 把同一个助手轮次拆成消息和多个独立的函数调用，回放时必须还原成一条。
+      const previous = out.at(-1);
+      if (replay && !m.encryptedReasoning && !text && previous?.role === "assistant") {
+        previous.tool_calls = [...asArray(previous.tool_calls), ...toolCalls];
+        continue;
+      }
+      const reasoning = m.encryptedReasoning && replay?.open(m.encryptedReasoning);
+      out.push({
+        role: "assistant", content: text || null,
+        ...(reasoning ? { reasoning_content: reasoning } : {}),
+        ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
+      });
       continue;
     }
     // user：工具结果必须紧跟 assistant 的 tool_calls，先输出 tool 消息再输出其余内容
@@ -245,8 +256,9 @@ export const openaiChatCodec: Codec = {
     };
   },
 
-  buildRequest(ir, model) {
-    const out: Obj = { model, messages: buildMessages(ir) };
+  buildRequest(ir, model, replay) {
+    const messages = buildMessages(ir, replay);
+    const out: Obj = { model, messages };
     if (ir.webSearch) out.web_search_options = {};
     if (ir.tools.length) {
       out.tools = ir.tools.map((t) => ({
@@ -276,7 +288,12 @@ export const openaiChatCodec: Codec = {
               },
             };
     }
-    if (ir.reasoningEffort) {
+    // 旧会话或客户端未回传密文时，仅对当前工具轮次关闭思考。新用户消息可重新启用。
+    const missingReplay = replay && messages.slice(messages.findLastIndex((m) => m.role === "user") + 1)
+      .some((m) => m.role === "assistant" && m.tool_calls && !m.reasoning_content);
+    if (replay && (ir.reasoningEffort === "none" || missingReplay)) {
+      out.thinking = { type: "disabled" };
+    } else if (ir.reasoningEffort) {
       out.reasoning_effort = ir.reasoningEffort === "max" ? "high" : ir.reasoningEffort;
     }
     if (ir.maxTokens !== undefined) out.max_tokens = ir.maxTokens;

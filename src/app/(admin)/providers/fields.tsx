@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { ChevronDown, Layers, ListFilter, Settings2 } from "lucide-react";
 import type { TagLite } from "@/components/tag-badge";
@@ -124,6 +125,26 @@ interface ModelValue {
   }>;
 }
 
+export function AddModelFields({ providers, tags }: {
+  providers: { id: string; name: string; apiTypes: ApiType[] }[];
+  tags: TagLite[];
+}) {
+  const params = useSearchParams();
+  const [id, setId] = useState(params.get("provider"));
+  const provider = providers.find((p) => p.id === id) ?? providers[0];
+  return (
+    <>
+      <label className="block">
+        <span className="label">供应商</span>
+        <select className="input" value={provider.id} onChange={(event) => setId(event.target.value)}>
+          {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
+      <ModelFields providerId={provider.id} providerApiTypes={provider.apiTypes} tags={tags} />
+    </>
+  );
+}
+
 export function ModelFields({
   providerId,
   providerApiTypes,
@@ -161,7 +182,7 @@ export function ModelFields({
         </label>
         <label className="min-w-0">
           <span className="label">上游协议</span>
-          <select name="apiType" defaultValue={model?.apiType ?? ""} className="input">
+          <select key={providerId} name="apiType" defaultValue={model?.apiType ?? ""} className="input">
             <option value="">沿用请求协议（透传）</option>
             {API_TYPES.map((t) => (
               <option key={t} value={t} disabled={!providerApiTypes.includes(t) && model?.apiType !== t}>

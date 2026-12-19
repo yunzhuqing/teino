@@ -10,7 +10,7 @@ AI 网关，基于 Next.js 16 (App Router) + TypeScript + Drizzle ORM + Neon Pos
 - **标签**：可以打在供应商、模型、用户、API Key 上，用于路由
 - **路由**：先按标签过滤，再按优先级分层，层内按权重加权随机，失败时自动故障转移
 - **计费**：模型可选真实货币或积分，并可选择按 token 或按张（图片）计价；余额预检、成功请求结算、积分流水与价格快照
-- **日志**：记录状态码、尝试次数、延迟、token 用量（支持流式）与图片张数
+- **日志**：记录请求域名（含端口，不含路径和查询参数）、状态码、尝试次数、延迟、token 用量（支持流式）与图片张数。仅管理员可见客户端 IP（Cloudflare `CF-Connecting-IP`）、来源域名（从 `Origin` 或 `Referer` 提取，不保存完整 URL）和 User-Agent（最多 512 个字符）。缺失字段显示为 `—`，不用于鉴权。
 - **用户控制台**（`/console`）：管理员给用户设置邮箱 + 登录密码后，用户可自助创建 / 停用 / 删除自己的 Key，查看可用模型与价格、按 Key 与模型统计的费用和 token，以及按 Key / 模型 / 日期筛选的请求明细
 - **界面**：深色玻璃磨砂风格（backdrop-blur + 动态光斑背景）
 
@@ -51,7 +51,7 @@ AI 网关，基于 Next.js 16 (App Router) + TypeScript + Drizzle ORM + Neon Pos
 
 - 覆盖文本、图片、system、函数工具 / tool_choice / 工具结果、temperature、top_p、停止词、max_tokens，以及完整的 SSE 流式事件
 - 转换为 Anthropic 且未传 `max_tokens` 时，依次使用模型的 `defaultMaxTokens`、`GATEWAY_DEFAULT_MAX_TOKENS`（默认 4096）
-- 推理内容（thinking / reasoning）跨协议时丢弃，同协议透传不受影响
+- 推理内容（thinking / reasoning）通常跨协议时丢弃，同协议透传不受影响。Responses 转发到 DeepSeek 官方 Chat 时，网关通过 `reasoning.encrypted_content` 加密回传推理内容。客户端应在下一次 `input` 中保留完整 `output`；当前轮工具调用缺少可用密文时，网关仅对本轮关闭思考，避免上游返回 400。
 - 模型可配置是否「支持联网搜索」。请求显式启用搜索时只路由到已开启该能力的模型；跨协议会按上游协议转换：Responses `web_search_preview`、Gemini `googleSearch`、Chat Completions `web_search_options`、Anthropic `web_search_20250305`
 - 无法跨协议表达的字段直接返回 400，不静默忽略：`previous_response_id`、`conversation`、`store: true`、`background`、`include`（`reasoning.encrypted_content` 除外）、`text.format`、其他内置工具、`response_format`、`logprobs`、`logit_bias`、`n > 1`、`presence/frequency_penalty`、`top_k`、音频与文件输入；Responses 上游不支持停止词
 - 上游错误体会改写为客户端协议的错误格式；响应头 `x-gateway-upstream-api` 标明上游协议

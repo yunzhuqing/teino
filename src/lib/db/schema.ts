@@ -241,6 +241,12 @@ export const requestLogs = pgTable(
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     providerId: uuid("provider_id").references(() => providers.id, { onDelete: "set null" }),
     modelId: uuid("model_id").references(() => models.id, { onDelete: "set null" }),
+    /** 请求进入网关时的 Host（含端口），历史日志为空 */
+    originalHost: text("original_host"),
+    /** 仅管理员可见的客户端信息，不保存完整来源 URL */
+    clientIp: text("client_ip"),
+    sourceHost: text("source_host"),
+    userAgent: text("user_agent"),
     apiType: apiTypeEnum("api_type").notNull(),
     /** 发生协议转换时记录上游协议；同协议透传为空 */
     upstreamApiType: apiTypeEnum("upstream_api_type"),

@@ -27,6 +27,10 @@ export default async function LogsPage() {
                   <th>状态</th>
                   <th>模型</th>
                   <th>接口</th>
+                  <th>请求域名</th>
+                  <th className="whitespace-nowrap">客户端 IP</th>
+                  <th className="whitespace-nowrap">来源域名</th>
+                  <th className="whitespace-nowrap">User-Agent</th>
                   <th>供应商</th>
                   <th>调用方</th>
                   <th className="text-right">尝试</th>
@@ -51,6 +55,18 @@ export default async function LogsPage() {
                     <td className="text-xs whitespace-nowrap text-zinc-500">
                       {API_TYPE_LABELS[l.apiType]}
                       {l.upstreamApiType ? <span className="text-sky-600"> → {API_TYPE_LABELS[l.upstreamApiType]}</span> : null}
+                    </td>
+                    <td className="max-w-56 truncate font-mono text-xs text-zinc-500" title={l.originalHost ?? undefined}>
+                      {l.originalHost ?? "—"}
+                    </td>
+                    <td className="max-w-56 truncate font-mono text-xs text-zinc-700" title={l.clientIp ?? undefined}>
+                      {l.clientIp ?? "—"}
+                    </td>
+                    <td className="max-w-48 truncate font-mono text-xs text-zinc-500" title={l.sourceHost ?? undefined}>
+                      {l.sourceHost ?? "—"}
+                    </td>
+                    <td className="max-w-56 truncate text-xs text-zinc-500" title={l.userAgent ?? undefined}>
+                      {l.userAgent ?? "—"}
                     </td>
                     <td className="text-zinc-700">{l.providerName ?? "—"}</td>
                     <td className="text-xs text-zinc-500">

@@ -4,7 +4,8 @@ import { requireUserPage } from "./auth";
 import { db } from "./db";
 import { API_TYPES, apiKeys, creditLedger, currencies, entityTags, providers, requestLogs, type ApiType, type CurrencyCode } from "./db/schema";
 import { formatAmount, parseAmount, toBase, type CurrencyRow } from "./billing/pricing";
-import { basePriceTier, loadCatalog, visibleEntries } from "./gateway/catalog";
+import { summarizePricing } from "./model-pricing";
+import { loadCatalog, visibleEntries } from "./gateway/catalog";
 import type { DateRange } from "./date-range";
 import { sanitizeError } from "./gateway/sanitize";
 
@@ -164,6 +165,7 @@ export async function getMyLogs({ apiKeyId, model, range, page }: LogFilters) {
     .select({
       id: requestLogs.id,
       createdAt: requestLogs.createdAt,
+      originalHost: requestLogs.originalHost,
       apiType: requestLogs.apiType,
       model: requestLogs.model,
       stream: requestLogs.stream,
@@ -227,10 +229,10 @@ function acceptedApiTypes(entry: { modelApiType: ApiType | null; provider: { api
 }
 
 /** 该用户（经其任一 Key）能调用的模型，按模型名聚合各候选上游的价格 */
-export async function getMyModels() {
+export async function getMyModels({ includeHealth = false }: { includeHealth?: boolean } = {}) {
   const user = await requireUserPage();
   const keyIds = db.select({ id: apiKeys.id }).from(apiKeys).where(eq(apiKeys.userId, user.id));
-  const [catalog, tagRows, keys, currencyRows] = await Promise.all([
+  const [catalog, tagRows, keys] = await Promise.all([
     loadCatalog(),
     db
       .select({ entityType: entityTags.entityType, entityId: entityTags.entityId, tagId: entityTags.tagId })
@@ -242,7 +244,6 @@ export async function getMyModels() {
         ),
       ),
     db.select({ id: apiKeys.id }).from(apiKeys).where(eq(apiKeys.userId, user.id)),
-    loadCurrencyRows(),
   ]);
 
   // 调用方标签 = Key 标签 ∪ 用户标签；还没有 Key 时按用户标签预览
@@ -251,61 +252,54 @@ export async function getMyModels() {
     ? keys.map((k) => [...userTags, ...tagRows.filter((r) => r.entityType === "api_key" && r.entityId === k.id).map((r) => r.tagId)])
     : [userTags];
 
+  const visible = visibleEntries(catalog, tagSets);
+  const healthRows = includeHealth && visible.length
+    ? await db
+        .select({
+          modelId: requestLogs.modelId,
+          requests: count(),
+          successfulRequests: sql<number>`count(*) filter (where ${requestLogs.status} between 200 and 399)::int`,
+          avgLatencyMs: sql<number>`coalesce(avg(${requestLogs.latencyMs}), 0)::int`,
+          lastRequestAt: sql<Date | null>`max(${requestLogs.createdAt})`.mapWith((value) => value === null ? null : value instanceof Date ? value : new Date(String(value))),
+        })
+        .from(requestLogs)
+        .where(and(inArray(requestLogs.modelId, visible.map((entry) => entry.modelId)), gte(requestLogs.createdAt, new Date(Date.now() - 7 * 24 * 60 * 60 * 1000))))
+        .groupBy(requestLogs.modelId)
+    : [];
+  const healthByModel = new Map(healthRows.filter((row) => row.modelId).map((row) => [row.modelId!, {
+    requests: row.requests,
+    successfulRequests: row.successfulRequests,
+    avgLatencyMs: row.avgLatencyMs,
+    lastRequestAt: row.lastRequestAt,
+  }]));
+
   const byName = new Map<string, typeof catalog>();
-  for (const c of visibleEntries(catalog, tagSets)) {
+  for (const c of visible) {
     const list = byName.get(c.modelName);
     if (list) list.push(c);
     else byName.set(c.modelName, [c]);
   }
 
   return {
-    baseCurrency: currencyRows.find((c) => c.isBase)?.code ?? null,
     models: [...byName].map(([name, entries]) => {
-      // 只展示最高优先级层的价格：正常情况下请求都落在这一层
       const top = Math.max(...entries.map((e) => e.priority));
-      const primary = entries.filter((e) => e.priority === top);
       return {
         name,
-        suppliers: [...entries].sort((a, b) => b.priority - a.priority).map((e) => ({
+        suppliers: entries.sort((a, b) => b.priority - a.priority).map((e) => ({
           id: e.modelId,
+          upstreamModel: e.upstreamModel,
+          modelApiType: e.modelApiType,
+          supportsWebSearch: e.supportsWebSearch,
+          priority: e.priority,
+          weight: e.weight,
+          providerId: e.provider.id,
           name: e.provider.name,
-          discount: Number(e.discount),
           primary: e.priority === top,
-          billingMode: e.billingMode,
-          billingUnit: e.billingUnit,
-          currency: e.currency,
+          ...summarizePricing(e, e.conditional),
           apiTypes: acceptedApiTypes(e),
-          tiers: [...e.prices].sort((a, b) => a.period.localeCompare(b.period) || a.contextMin - b.contextMin).map((p) => ({
-            id: p.id,
-            period: p.period,
-            contextMin: p.contextMin,
-            contextMax: p.contextMax,
-            input: Number(p.inputPrice),
-            output: Number(p.outputPrice),
-            cacheRead: Number(p.cacheReadPrice),
-            cacheWrite: Number(p.cacheWritePrice),
-          })),
+          health: healthByModel.get(e.modelId) ?? null,
+          tiers: [...e.prices].sort((a, b) => a.period.localeCompare(b.period) || a.contextMin - b.contextMin),
         })),
-        // 文本协议之间由网关做协议转换；图片协议与文本协议互不相通
-        apiTypes: [...new Set(entries.flatMap(acceptedApiTypes))],
-        tiered: entries.some((e) => e.prices.length > 1),
-        prices: primary.flatMap((e) => {
-          const tier = basePriceTier(e.prices);
-          if (!tier) return [];
-          const discount = Number(e.discount);
-          const apply = (v: string) => Number(v) * discount;
-          return [
-            {
-              billingMode: e.billingMode,
-              billingUnit: e.billingUnit,
-              currency: e.currency,
-              input: apply(tier.inputPrice),
-              output: apply(tier.outputPrice),
-              cacheRead: apply(tier.cacheReadPrice),
-              cacheWrite: apply(tier.cacheWritePrice),
-            },
-          ];
-        }),
       };
     }),
   };

@@ -2,7 +2,14 @@ import type { IrFileSource, IrImageSource, IrReasoningEffort, IrRequest, IrRespo
 import { isObj, str } from "../ir";
 import type { SseEvent } from "../sse";
 
+/** 仅官方 DeepSeek Chat ⇄ Responses 路由使用，密文绑定调用方与上游。 */
+export interface DeepSeekReplay {
+  seal(text: string): string;
+  open(token: string): string | undefined;
+}
+
 export interface EncodeContext {
+  deepSeekReplay?: DeepSeekReplay;
   /** 返回给客户端的模型名（对外名） */
   model: string;
   /** 客户端原始请求体（编码器可读取 stream_options 等选项） */
@@ -14,7 +21,7 @@ export interface Codec {
   /** 原始请求是否显式请求了协议原生联网搜索能力 */
   usesWebSearch(body: Obj): boolean;
   parseRequest(body: Obj): IrRequest;
-  buildRequest(ir: IrRequest, model: string): Obj;
+  buildRequest(ir: IrRequest, model: string, replay?: DeepSeekReplay): Obj;
   parseResponse(body: unknown): IrResponse;
   buildResponse(ir: IrResponse, ctx: EncodeContext): Obj;
   decodeStream(events: AsyncIterable<SseEvent>): AsyncGenerator<IrStreamEvent>;
