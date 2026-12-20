@@ -7,15 +7,18 @@ import { selectPeriod } from "../billing/pricing";
 import type { UsageMetrics } from "../billing/rules";
 import { sha256 } from "../crypto";
 import type { ApiType } from "../db/schema";
+import { convertErrorBody } from "./convert";
+import { buildGeminiImageRequest, buildOpenAIImageResponse } from "./gemini-images";
 import { callUpstream, errorResponse, extractKey, parseJsonObject, pickHeaders } from "./http";
 import { writeLog, type LogEntry } from "./logs";
+import { parseJson } from "./protocol/shared";
 import { loadRoutingContext, toBillingTarget, type CandidateWithSecret } from "./repository";
 import { requestLogMetadata } from "./request-host";
-import { planRoute } from "./routing";
+import { planRoute, upstreamApiType } from "./routing";
 import { isRetryableStatus, mergeUsage, resolveImageOperation, type ImageOperation, type Usage } from "./upstream";
 
-/** 图片接口始终使用 OpenAI Images 协议，不做跨协议转换 */
 const API_TYPE: ApiType = "openai_images";
+const GEMINI = "gemini_generate_content";
 const MAX_ATTEMPTS = Math.max(1, Number(process.env.GATEWAY_MAX_ATTEMPTS) || 3);
 const TAG_HEADER = "x-gateway-tags";
 /** 预检与兜底计数用的张数上限：多数供应商限制 10 张以内，留出余量避免异常 n 放大估算 */
@@ -57,9 +60,8 @@ function withUpstreamModel(form: FormData, upstreamModel: string): FormData {
 /**
  * 图片生成 / 编辑网关。
  *
- * 与文本网关共用鉴权、路由、故障转移、日志与计费，差别只在请求体：
- * 生成是 JSON，编辑是 multipart；两者都按 OpenAI Images 协议原样转发。
- * 响应原样返回（b64_json 或 url 都支持），只在旁路解析 usage 与图片张数用于计费。
+ * 原生 OpenAI Images 上游透传，Gemini 上游转换为 generateContent，并返回 b64_json。
+ * 两条路径共用鉴权、标签路由、故障转移、日志与计费。
  *
  * operation 传 "auto" 时由请求形态判定（JSON → 生成，带 image 的 multipart → 编辑），
  * 供页面那种单一入口使用；/v1 的两个端点仍各自显式指定，语义与官方接口一致。
@@ -114,7 +116,30 @@ export async function handleImageRequest(
   if (!callerResult.ok) return errorResponse(API_TYPE, 401, callerResult.reason);
   const { caller } = callerResult;
 
-  let plan = planRoute(candidates, { model, apiType: API_TYPE, callerTagIds: caller.tagIds, requiredTagIds }).slice(0, MAX_ATTEMPTS);
+  let plan = planRoute(candidates, { model, apiType: API_TYPE, callerTagIds: caller.tagIds, requiredTagIds });
+  let geminiRequest: Awaited<ReturnType<typeof buildGeminiImageRequest>> | undefined;
+  let requestError: string | undefined;
+  if (plan.some((target) => upstreamApiType(target, API_TYPE) === GEMINI)) {
+    try {
+      geminiRequest = await buildGeminiImageRequest(operation, body, form);
+    } catch (err) {
+      requestError = errMsg(err);
+      plan = plan.filter((target) => upstreamApiType(target, API_TYPE) !== GEMINI);
+    }
+  }
+  plan = plan.slice(0, MAX_ATTEMPTS);
+
+  const imageFacts = (target: CandidateWithSecret, period: string, outputImages: number) => {
+    const facts = extractImageFacts({ operation, body, form, priorityTier, period, outputImages });
+    if (upstreamApiType(target, API_TYPE) !== GEMINI || !geminiRequest) return facts;
+    return {
+      ...facts,
+      resolution: geminiRequest.imageConfig.imageSize ?? facts.resolution,
+      aspectRatio: geminiRequest.imageConfig.aspectRatio,
+      hasReferenceImage: geminiRequest.inputImages > 0,
+      inputImages: geminiRequest.inputImages,
+    };
+  };
 
   const log: LogEntry = {
     ...requestLogMetadata(req),
@@ -148,7 +173,7 @@ export async function handleImageRequest(
     // 只有成功转发到某个上游的请求才计费：4xx/5xx 没有被服务，不应扣费
     if (!chargedTarget || status >= 400) return;
     const period = selectPeriod(periods, new Date());
-    const facts = extractImageFacts({ operation, body, form, priorityTier, period, outputImages: imageCount });
+    const facts = imageFacts(chargedTarget, period, imageCount);
     const metrics: UsageMetrics = {
       input_tokens: usage.inputTokens ?? 0,
       output_tokens: usage.outputTokens ?? 0,
@@ -179,17 +204,18 @@ export async function handleImageRequest(
   };
 
   if (plan.length === 0) {
-    const reason = `没有可用于图片模型 "${model}" 的上游（请检查模型、供应商是否勾选 OpenAI Images 协议与标签路由）`;
+    const status = requestError ? 400 : 404;
+    const reason = requestError ?? `没有可用于图片模型 "${model}" 的上游（请检查对外模型名、上游协议 OpenAI Images 或 Gemini generateContent，以及标签路由）`;
     errors.push(reason);
-    after(() => finish(404));
-    return errorResponse(API_TYPE, 404, reason);
+    after(() => finish(status));
+    return errorResponse(API_TYPE, status, reason);
   }
 
   // 余额预检：按请求张数估算，不足则直接拒绝
   if (BILLING_ENABLED) {
     const target = plan[0];
     const period = selectPeriod(periods, new Date());
-    const preFacts = extractImageFacts({ operation, body, form, priorityTier, period, outputImages: requestedImages });
+    const preFacts = imageFacts(target, period, requestedImages);
     const preMetrics: UsageMetrics = {
       ...(preFacts.inputImages ? { input_images: preFacts.inputImages } : {}),
       output_images: requestedImages,
@@ -216,51 +242,74 @@ export async function handleImageRequest(
   let lastFailure: { status: number; text: string; headers: Headers } | null = null;
 
   for (const target of plan) {
-    // multipart 每次尝试都要重建：FormData 一经 fetch 就不能保证还能再次读取文件
-    const upstreamBody: BodyInit = form ? withUpstreamModel(form, target.upstreamModel) : JSON.stringify({ ...(body ?? {}), model: target.upstreamModel });
-    const contentTypeOut = form ? null : "application/json";
+    const upstream = upstreamApiType(target, API_TYPE);
+    const convertedRequest = upstream === GEMINI ? geminiRequest : undefined;
+    const converting = convertedRequest !== undefined;
+    const upstreamBody: BodyInit = convertedRequest?.json
+      ?? (form ? withUpstreamModel(form, target.upstreamModel) : JSON.stringify({ ...body, model: target.upstreamModel }));
+    const contentTypeOut = form && !converting ? null : "application/json";
 
     log.attempts++;
     log.providerId = target.provider.id;
     log.modelId = target.modelId;
-    log.upstreamApiType = null;
+    log.upstreamApiType = converting ? upstream : null;
 
     let res: Response;
     try {
-      res = await callUpstream(req, API_TYPE, target, upstreamBody, { operation, contentType: contentTypeOut });
+      res = await callUpstream(req, upstream, target, upstreamBody, { operation, contentType: contentTypeOut });
     } catch (err) {
       errors.push(`${target.provider.name}: ${errMsg(err)}`);
       if (req.signal.aborted) break;
       continue;
     }
 
-    if (!res.ok && isRetryableStatus(res.status)) {
-      const text = await res.text().catch(() => "");
-      errors.push(`${target.provider.name}: HTTP ${res.status} ${text.slice(0, 300)}`);
-      lastFailure = { status: res.status, text, headers: pickHeaders(res.headers) };
-      continue;
-    }
-
     const status = res.status;
     const headers = pickHeaders(res.headers);
+    if (converting) {
+      headers.set("x-gateway-upstream-api", upstream);
+      headers.set("content-type", "application/json");
+    }
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      errors.push(`${target.provider.name}: HTTP ${status} ${text.slice(0, 300)}`);
+      const responseText = converting ? convertErrorBody(API_TYPE, status, text) : text;
+      if (isRetryableStatus(status)) {
+        lastFailure = { status, text: responseText, headers };
+        continue;
+      }
+      headers.set("x-gateway-provider", encodeURIComponent(target.provider.name));
+      headers.set("x-gateway-attempts", String(log.attempts));
+      const parsed = parseJson(text);
+      const usage: Usage = {};
+      mergeUsage(usage, parsed);
+      // 保留原生 Images 上游失败请求的用量日志。
+      after(() => finish(status, usage, converting ? 0 : countResponseImages(parsed) || requestedImages));
+      return new Response(responseText, { status, headers });
+    }
+
     headers.set("x-gateway-provider", encodeURIComponent(target.provider.name));
     headers.set("x-gateway-attempts", String(log.attempts));
-    chargedTarget = target;
-
     const text = await res.text();
+    const parsed = parseJson(text);
     const usage: Usage = {};
-    let actualImages = 0;
-    try {
-      const parsed: unknown = JSON.parse(text);
-      mergeUsage(usage, parsed);
-      actualImages = countResponseImages(parsed);
-    } catch {
-      // 非 JSON 响应（多为上游的纯文本错误）按原样透传
-    }
-    // 上游未返回图片列表时按请求张数计费，避免成功响应被漏计
-    const billedImages = actualImages > 0 ? actualImages : requestedImages;
-    if (!res.ok) errors.push(`${target.provider.name}: HTTP ${status} ${text.slice(0, 300)}`);
+    mergeUsage(usage, parsed);
 
+    if (converting) {
+      const converted = buildOpenAIImageResponse(parsed, usage);
+      const actualImages = converted.data.length;
+      if (actualImages === 0) {
+        const reason = "Gemini 上游未返回可用的成品图";
+        errors.push(`${target.provider.name}: ${reason}`);
+        after(() => finish(502, usage));
+        return errorResponse(API_TYPE, 502, reason, Object.fromEntries(headers));
+      }
+      chargedTarget = target;
+      after(() => finish(status, usage, actualImages));
+      return new Response(JSON.stringify(converted), { status, headers });
+    }
+
+    chargedTarget = target;
+    const billedImages = countResponseImages(parsed) || requestedImages;
     after(() => finish(status, usage, billedImages));
     return new Response(text, { status, headers });
   }

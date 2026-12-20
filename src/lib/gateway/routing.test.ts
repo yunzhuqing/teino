@@ -52,14 +52,19 @@ test("能力：联网搜索请求只命中已开启该能力的模型", () => {
   assert.deepEqual(filterCandidates(list, { ...base, requiresWebSearch: true }).map((c) => c.modelId), ["on"]);
 });
 
-test("协议族：文本请求不会命中图片模型，图片请求也不会命中文本模型", () => {
+test("图片请求可命中原生 Images 和显式配置的 Gemini 上游", () => {
   const list = [
     cand("text", { modelName: "multi", apiTypes: ["openai_chat"] }),
     cand("image", { modelName: "multi", modelApiType: "openai_images", apiTypes: ["openai_images"] }),
     cand("inherit", { modelName: "multi", apiTypes: ["openai_images"] }),
+    cand("gemini", { modelName: "multi", modelApiType: "gemini_generate_content", apiTypes: ["gemini_generate_content"], providerTags: ["image-tag"] }),
+    cand("gemini-inherit", { modelName: "multi", apiTypes: ["gemini_generate_content"] }),
+    cand("gemini-disabled-protocol", { modelName: "multi", modelApiType: "gemini_generate_content", apiTypes: ["openai_images"] }),
   ];
-  assert.deepEqual(filterCandidates(list, { model: "multi", apiType: "openai_chat", callerTagIds: [] }).map((c) => c.modelId), ["text"]);
-  assert.deepEqual(filterCandidates(list, { model: "multi", apiType: "openai_images", callerTagIds: [] }).map((c) => c.modelId), ["image", "inherit"]);
+  const req = { model: "multi", apiType: "openai_images" as const, callerTagIds: [] };
+  assert.deepEqual(filterCandidates(list, { ...req, apiType: "openai_chat" }).map((c) => c.modelId), ["text", "gemini"]);
+  assert.deepEqual(filterCandidates(list, req).map((c) => c.modelId), ["image", "inherit", "gemini"]);
+  assert.deepEqual(filterCandidates(list, { ...req, requiredTagIds: ["image-tag"] }).map((c) => c.modelId), ["gemini"]);
 });
 
 test("标签：调用方标签需与供应商或模型标签有交集", () => {

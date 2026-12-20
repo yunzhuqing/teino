@@ -266,12 +266,11 @@ function countGeminiWebSearchCalls(obj: unknown): number {
   return 0;
 }
 
-/** 统计 Gemini generateContent 响应（或单个流式块）中实际生成的图片张数，排除 thought 思考中间图 */
-export function countGeminiResponseImages(obj: unknown): number {
-  if (!obj || typeof obj !== "object") return 0;
+/** 读取 Gemini generateContent 响应（或单个流式块）中的成品图。 */
+export function* geminiResponseImages(obj: unknown): Generator<{ mimeType: string; data: string }> {
+  if (!obj || typeof obj !== "object") return;
   const candidates = (obj as Record<string, unknown>).candidates;
-  if (!Array.isArray(candidates)) return 0;
-  let total = 0;
+  if (!Array.isArray(candidates)) return;
   for (const c of candidates) {
     if (!c || typeof c !== "object") continue;
     const content = (c as Record<string, unknown>).content;
@@ -286,10 +285,15 @@ export function countGeminiResponseImages(obj: unknown): number {
       if (!inline || typeof inline !== "object") continue;
       const mime = typeof inline.mimeType === "string" ? inline.mimeType : typeof inline.mime_type === "string" ? inline.mime_type : "";
       if (mime.toLowerCase().startsWith("image/") && typeof inline.data === "string" && inline.data.length > 0) {
-        total++;
+        yield { mimeType: mime.toLowerCase(), data: inline.data };
       }
     }
   }
+}
+
+export function countGeminiResponseImages(obj: unknown): number {
+  let total = 0;
+  for (const _image of geminiResponseImages(obj)) total++;
   return total;
 }
 

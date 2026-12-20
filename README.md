@@ -5,7 +5,7 @@ AI 网关，基于 Next.js 16 (App Router) + TypeScript + Drizzle ORM + Neon Pos
 - **供应商**：Base URL、加密存储的 API Key、支持的 API 类型（OpenAI Chat Completions / OpenAI Responses / Anthropic Messages）、附加请求头
 - **模型**：挂在供应商下，带对外模型名、上游模型名映射、**上游协议**、**优先级**和**流量权重**
 - **协议转换**：请求协议与模型的上游协议不同时，经中间格式自动互转（含流式与工具调用）
-- **图片生成 / 编辑**：兼容 OpenAI Images 协议（`/v1/images/generations`、`/v1/images/edits`），支持生成与 multipart 编辑；管理端与控制台内置可视化工作台
+- **图片生成 / 编辑**：兼容 OpenAI Images 协议（`/v1/images/generations`、`/v1/images/edits`），可转发到原生 Images 或 Gemini `generateContent` 上游；管理端与控制台内置可视化工作台
 - **用户 / API Key**：Key 以 SHA-256 哈希鉴权，完整密钥加密保存以支持列表复制；历史 Key 无法还原；支持启用/停用与过期时间
 - **标签**：可以打在供应商、模型、用户、API Key 上，用于路由
 - **路由**：先按标签过滤，再按优先级分层，层内按权重加权随机，失败时自动故障转移
@@ -108,6 +108,8 @@ npm run deploy:cf
 | POST | `/v1/images/generations` | OpenAI Images · 图片生成（JSON） |
 | POST | `/v1/images/edits` | OpenAI Images · 图片编辑（multipart/form-data） |
 | GET | `/v1/models` | 模型列表 |
+
+通过图片接口调用 Gemini 生图模型时，在供应商勾选 **Gemini generateContent**，并将模型的上游协议设为 `gemini_generate_content`。Base URL 填到版本前缀（如 `/v1beta`），上游模型名填供应商实际接受的模型 ID，客户端 `model` 填网关的对外模型名。生成使用 `prompt`，编辑可上传 `image` 或 `image[]`，也可在 JSON 中用 `images[].image_url` 传入图片 data URL。Gemini 转换返回 `data[].b64_json`，客户端可省略 `response_format` 或设为 `b64_json`。`size` 映射到宽高比和最接近的分辨率档，也可直接指定 `aspect_ratio` 和 `resolution`。
 
 鉴权：`Authorization: Bearer sk-tn-...` 或 `x-api-key: sk-tn-...`。
 

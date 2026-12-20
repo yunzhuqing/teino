@@ -129,7 +129,7 @@ curl "${geminiBase}/models/gemini-2.5-flash:generateContent" \
         <section className="glass space-y-3 p-5">
           <h2 className="text-sm font-semibold">图片生成与编辑</h2>
           <p className="text-sm text-zinc-700">
-            图片接口兼容 OpenAI Images 协议。模型需把上游协议设为 <code className="font-mono text-violet-700">openai_images</code>，或在供应商勾选 OpenAI Images 后沿用请求协议。
+            图片接口接受 OpenAI Images 请求。原生 Images 上游可设置 <code className="font-mono text-violet-700">openai_images</code> 或沿用请求协议。Gemini 生图模型需将上游协议设为 <code className="font-mono text-violet-700">gemini_generate_content</code>，且供应商需启用该协议。
           </p>
           <Code>{`# 生成（JSON）
 curl ${base}/images/generations \\
@@ -144,8 +144,9 @@ curl ${base}/images/edits \\
   -F "prompt=把背景换成日落海边" \\
   -F "image=@./input.png"`}</Code>
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-zinc-700">
-            <li>返回体原样透传：<code className="font-mono text-violet-700">b64_json</code> 与 <code className="font-mono text-violet-700">url</code> 都支持，可在请求里用 response_format 指定。</li>
-            <li>图片接口不做跨协议转换；生成、编辑分别对应上游的 <code className="font-mono">/images/generations</code> 与 <code className="font-mono">/images/edits</code>。</li>
+            <li>原生 Images 上游透传请求和响应，返回格式由上游决定。</li>
+            <li>Gemini 上游的生成和编辑均调用 <code className="font-mono">generateContent</code>，返回 <code className="font-mono">data[].b64_json</code>。可上传 <code className="font-mono">image</code> 或 <code className="font-mono">image[]</code>，也可用 JSON 的 <code className="font-mono">images[].image_url</code> 传入图片 data URL。</li>
+            <li>Gemini 转换将 <code className="font-mono">size</code> 映射为宽高比和最接近的分辨率档，也可直接指定 <code className="font-mono">aspect_ratio</code> 与 <code className="font-mono">resolution</code>。</li>
             <li>这里按 OpenAI 官方接口保持两个端点。内置图片页用的是合并后的单一入口，按请求形态自动选择生成或编辑，仅供页面使用，不对外开放。</li>
             <li>路由、标签、优先级、权重、故障转移与文本接口一致；响应头同样带 <code className="font-mono text-violet-700">x-gateway-provider</code> 与 <code className="font-mono text-violet-700">x-gateway-attempts</code>。</li>
             <li>编辑接口受平台请求体大小限制，建议直接上传图片；超大文件请先压缩或改用供应商的直传方案。</li>
@@ -198,7 +199,7 @@ const res = await client.responses.create({
             <li>
               响应头 <code className="font-mono text-violet-700">x-gateway-upstream-api</code> 标明转换后的上游协议，请求日志「接口」列显示转换方向。
             </li>
-            <li>图片协议（OpenAI Images）不参与上述转换，请求与响应均按 OpenAI Images 协议原样转发。</li>
+            <li>图片生成和编辑通过上文的图片接口路由，可直接转发给 Images 上游或转换为 Gemini <code className="font-mono">generateContent</code>。</li>
           </ul>
         </section>
 
