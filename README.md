@@ -79,6 +79,10 @@ npx wrangler secret put ADMIN_LOGIN_PATH
 npx wrangler secret put GATEWAY_SECRET
 # 可选：BILLING_ENABLED / GATEWAY_MAX_ATTEMPTS / GATEWAY_UPSTREAM_TIMEOUT_MS / GATEWAY_DEFAULT_MAX_TOKENS
 
+# 首次部署时建立临时图片结果存储，桶名需与 wrangler.jsonc 一致
+npx wrangler r2 bucket create teino-ai-gateway-image-results
+npx wrangler r2 bucket lifecycle add teino-ai-gateway-image-results expire-image-results images/ --expire-days 1
+
 # 先执行数据库迁移（需要 DATABASE_URL）
 DATABASE_URL="postgresql://..." npm run db:migrate:run
 
@@ -109,7 +113,9 @@ npm run deploy:cf
 | POST | `/v1/images/edits` | OpenAI Images · 图片编辑（multipart/form-data） |
 | GET | `/v1/models` | 模型列表 |
 
-通过图片接口调用 Gemini 生图模型时，在供应商勾选 **Gemini generateContent**，并将模型的上游协议设为 `gemini_generate_content`。Base URL 填到版本前缀（如 `/v1beta`），上游模型名填供应商实际接受的模型 ID，客户端 `model` 填网关的对外模型名。生成使用 `prompt`，编辑可上传 `image` 或 `image[]`，也可在 JSON 中用 `images[].image_url` 传入图片 data URL。Gemini 转换返回 `data[].b64_json`，客户端可省略 `response_format` 或设为 `b64_json`。`size` 映射到宽高比和最接近的分辨率档，也可直接指定 `aspect_ratio` 和 `resolution`。
+通过图片接口调用 Gemini 生图模型时，在供应商勾选 **Gemini generateContent**，并将模型的上游协议设为 `gemini_generate_content`。Base URL 填到版本前缀（如 `/v1beta`），上游模型名填供应商实际接受的模型 ID，客户端 `model` 填网关的对外模型名。生成使用 `prompt`，编辑可上传 `image` 或 `image[]`，也可在 JSON 中用 `images[].image_url` 传入图片 data URL。`size` 映射到宽高比和最接近的分辨率档，也可直接指定 `aspect_ratio` 和 `resolution`。
+
+同步请求可设置 `response_format: "url"`。上游已提供 HTTP(S) 链接时直接在 `data[].url` 返回。上游返回 Base64 时，网关将图片写入私有 R2 桶，通过 `data[].url` 返回临时链接。持有临时链接即可访问，上传满 24 小时后网关停止提供图片，R2 的一天生命周期规则负责删除文件。Gemini 请求省略 `response_format` 或指定 `b64_json` 时返回 `data[].b64_json`。
 
 鉴权：`Authorization: Bearer sk-tn-...` 或 `x-api-key: sk-tn-...`。
 

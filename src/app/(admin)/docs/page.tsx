@@ -144,8 +144,8 @@ curl ${base}/images/edits \\
   -F "prompt=把背景换成日落海边" \\
   -F "image=@./input.png"`}</Code>
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-zinc-700">
-            <li>原生 Images 上游透传请求和响应，返回格式由上游决定。</li>
-            <li>Gemini 上游的生成和编辑均调用 <code className="font-mono">generateContent</code>，返回 <code className="font-mono">data[].b64_json</code>。可上传 <code className="font-mono">image</code> 或 <code className="font-mono">image[]</code>，也可用 JSON 的 <code className="font-mono">images[].image_url</code> 传入图片 data URL。</li>
+            <li>同步请求可设置 <code className="font-mono">response_format: "url"</code>。网关保留上游已有的 HTTP(S) 链接，并为 Base64 图片生成 <code className="font-mono">data[].url</code> 临时链接。持有临时链接即可访问，链接有效期为 24 小时。</li>
+            <li>Gemini 上游的生成和编辑均调用 <code className="font-mono">generateContent</code>。省略返回格式或指定 <code className="font-mono">b64_json</code> 时，结果见 <code className="font-mono">data[].b64_json</code>。可上传 <code className="font-mono">image</code> 或 <code className="font-mono">image[]</code>，也可用 JSON 的 <code className="font-mono">images[].image_url</code> 传入图片 data URL。</li>
             <li>Gemini 转换将 <code className="font-mono">size</code> 映射为宽高比和最接近的分辨率档，也可直接指定 <code className="font-mono">aspect_ratio</code> 与 <code className="font-mono">resolution</code>。</li>
             <li>这里按 OpenAI 官方接口保持两个端点。内置图片页用的是合并后的单一入口，按请求形态自动选择生成或编辑，仅供页面使用，不对外开放。</li>
             <li>路由、标签、优先级、权重、故障转移与文本接口一致；响应头同样带 <code className="font-mono text-violet-700">x-gateway-provider</code> 与 <code className="font-mono text-violet-700">x-gateway-attempts</code>。</li>

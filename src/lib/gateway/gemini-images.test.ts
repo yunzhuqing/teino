@@ -9,6 +9,7 @@ test("Images 生成转换为 Gemini 文本提示与图片配置", async () => {
     prompt: "画一只猫",
     size: "1536x1024",
     n: 1,
+    response_format: "url",
     output_format: "png",
   }, null);
   assert.deepEqual(JSON.parse(request.json), {
@@ -35,7 +36,7 @@ test("Images 编辑保持 multipart 中 image 和 image[] 的上传顺序", asyn
   ]);
 });
 
-test("Gemini 编辑可接收 JSON 内嵌图片，缺图与非 base64 输出有明确错误", async () => {
+test("Gemini 编辑可接收 JSON 内嵌图片，缺图与未知返回格式有明确错误", async () => {
   const body = { prompt: "替换背景", resolution: "2k", aspect_ratio: "16:9" };
   const request = await buildGeminiImageRequest("edits", {
     ...body,
@@ -44,7 +45,7 @@ test("Gemini 编辑可接收 JSON 内嵌图片，缺图与非 base64 输出有�
   assert.equal(request.inputImages, 1);
   assert.deepEqual(request.imageConfig, { aspectRatio: "16:9", imageSize: "2K" });
   await assert.rejects(buildGeminiImageRequest("edits", body, null), /需要提供 image/);
-  await assert.rejects(buildGeminiImageRequest("generations", { ...body, response_format: "url" }, null), /b64_json/);
+  await assert.rejects(buildGeminiImageRequest("generations", { ...body, response_format: "unsupported" }, null), /url 或 b64_json/);
 });
 
 test("Gemini 完成图转为 b64_json，只计成品并保留 token 用量", () => {

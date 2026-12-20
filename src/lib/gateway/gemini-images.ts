@@ -50,7 +50,9 @@ export async function buildGeminiImageRequest(
   const prompt = get("prompt");
   if (typeof prompt !== "string" || !prompt.trim()) throw new Error("缺少 prompt 字段");
   const format = get("response_format");
-  if (format != null && format !== "b64_json") throw new Error("Gemini 上游的 response_format 只支持 b64_json");
+  if (format != null && format !== "b64_json" && format !== "url") {
+    throw new Error("response_format 必须为 url 或 b64_json");
+  }
   const stream = get("stream");
   if (stream === true || stream === "true") throw new Error("Gemini 图片转换暂不支持 stream");
   for (const field of ["mask", "output_compression"]) {

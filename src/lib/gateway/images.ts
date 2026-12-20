@@ -10,6 +10,7 @@ import type { ApiType } from "../db/schema";
 import { convertErrorBody } from "./convert";
 import { buildGeminiImageRequest, buildOpenAIImageResponse } from "./gemini-images";
 import { callUpstream, errorResponse, extractKey, parseJsonObject, pickHeaders } from "./http";
+import { materializeImageUrls } from "./image-storage";
 import { writeLog, type LogEntry } from "./logs";
 import { parseJson } from "./protocol/shared";
 import { loadRoutingContext, toBillingTarget, type CandidateWithSecret } from "./repository";
@@ -49,19 +50,20 @@ function readPriorityTier(req: Request, body: Record<string, unknown> | null, fo
   return req.headers.get("x-gateway-priority")?.trim() || null;
 }
 
-/** 复制一份 multipart 表单并把 model 换成上游模型名 */
-function withUpstreamModel(form: FormData, upstreamModel: string): FormData {
+/** 复制一份 multipart 表单并把 model 换成上游模型名。 */
+function upstreamImageForm(form: FormData, upstreamModel: string, wantsUrl: boolean): FormData {
   const next = new FormData();
   for (const [key, value] of form) next.append(key, value);
   next.set("model", upstreamModel);
+  if (wantsUrl) next.delete("response_format");
   return next;
 }
 
 /**
  * 图片生成 / 编辑网关。
  *
- * 原生 OpenAI Images 上游透传，Gemini 上游转换为 generateContent，并返回 b64_json。
- * 两条路径共用鉴权、标签路由、故障转移、日志与计费。
+ * Gemini 上游转换为 generateContent，原生 Images 沿用上游协议。
+ * 选择 URL 时，两条路径都可将内联图片存入 R2。
  *
  * operation 传 "auto" 时由请求形态判定（JSON → 生成，带 image 的 multipart → 编辑），
  * 供页面那种单一入口使用；/v1 的两个端点仍各自显式指定，语义与官方接口一致。
@@ -104,6 +106,12 @@ export async function handleImageRequest(
   const rawModel = form ? form.get("model") : body?.model;
   const model = typeof rawModel === "string" ? rawModel.trim() : "";
   if (!model) return errorResponse(API_TYPE, 400, "缺少 model 字段");
+
+  const wantsUrl = (form ? form.get("response_format") : body?.response_format) === "url";
+  const stream = form ? form.get("stream") : body?.stream;
+  if (wantsUrl && (stream === true || stream === "true")) {
+    return errorResponse(API_TYPE, 400, "response_format=url 适用于同步图片请求");
+  }
 
   const requestedImages = readImageCount(form ? form.get("n") : body?.n);
   const priorityTier = readPriorityTier(req, body, form);
@@ -245,8 +253,11 @@ export async function handleImageRequest(
     const upstream = upstreamApiType(target, API_TYPE);
     const convertedRequest = upstream === GEMINI ? geminiRequest : undefined;
     const converting = convertedRequest !== undefined;
+    // URL 由网关保证，原生 Images 上游可返回它的默认格式。
+    const nativeBody: Record<string, unknown> = { ...body, model: target.upstreamModel };
+    if (wantsUrl) delete nativeBody.response_format;
     const upstreamBody: BodyInit = convertedRequest?.json
-      ?? (form ? withUpstreamModel(form, target.upstreamModel) : JSON.stringify({ ...body, model: target.upstreamModel }));
+      ?? (form ? upstreamImageForm(form, target.upstreamModel, wantsUrl) : JSON.stringify(nativeBody));
     const contentTypeOut = form && !converting ? null : "application/json";
 
     log.attempts++;
@@ -294,24 +305,35 @@ export async function handleImageRequest(
     const usage: Usage = {};
     mergeUsage(usage, parsed);
 
-    if (converting) {
-      const converted = buildOpenAIImageResponse(parsed, usage);
-      const actualImages = converted.data.length;
-      if (actualImages === 0) {
-        const reason = "Gemini 上游未返回可用的成品图";
-        errors.push(`${target.provider.name}: ${reason}`);
-        after(() => finish(502, usage));
-        return errorResponse(API_TYPE, 502, reason, Object.fromEntries(headers));
+    const converted = converting ? buildOpenAIImageResponse(parsed, usage) : null;
+    const actualImages = countResponseImages(converted ?? parsed);
+    if (converting && actualImages === 0) {
+      const reason = "Gemini 上游未返回可用的成品图";
+      errors.push(`${target.provider.name}: ${reason}`);
+      after(() => finish(502, usage));
+      return errorResponse(API_TYPE, 502, reason, Object.fromEntries(headers));
+    }
+
+    let result: Record<string, unknown> | null = converted;
+    if (wantsUrl) {
+      try {
+        const hosted = await materializeImageUrls(converted ?? parsed, req.url);
+        if (hosted) {
+          headers.set("content-type", "application/json");
+          headers.set("cache-control", "private, no-store");
+          result = hosted;
+        }
+      } catch (err) {
+        errors.push(`生成图片链接失败: ${errMsg(err)}`);
+        after(() => finish(502, usage, actualImages));
+        return errorResponse(API_TYPE, 502, "无法生成图片链接", Object.fromEntries(headers));
       }
-      chargedTarget = target;
-      after(() => finish(status, usage, actualImages));
-      return new Response(JSON.stringify(converted), { status, headers });
     }
 
     chargedTarget = target;
-    const billedImages = countResponseImages(parsed) || requestedImages;
+    const billedImages = actualImages || requestedImages;
     after(() => finish(status, usage, billedImages));
-    return new Response(text, { status, headers });
+    return new Response(result ? JSON.stringify(result) : text, { status, headers });
   }
 
   const status = lastFailure?.status ?? 502;
