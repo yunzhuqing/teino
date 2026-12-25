@@ -6,6 +6,7 @@ import { decrypt } from "./crypto";
 import { db } from "./db";
 import { apiKeys, entityTags, users } from "./db/schema";
 import { loadCatalog, visibleEntries, type CatalogEntry } from "./gateway/catalog";
+import { isNanoImageModel } from "./image-sizes";
 import { SESSION_COOKIE, verifySessionToken } from "./session";
 
 /**
@@ -32,6 +33,7 @@ export type ImagePlaygroundProtocol = "openai_images" | "gemini_generate_content
 export interface ImagePlaygroundModel {
   name: string;
   protocol: ImagePlaygroundProtocol;
+  nano: boolean;
 }
 
 export interface ImagePlaygroundData {
@@ -48,7 +50,7 @@ export function imageModelProtocol(entry: CatalogEntry): ImagePlaygroundProtocol
   }
   const canGemini =
     (upstream === "gemini_generate_content" || !upstream) && entry.provider.apiTypes.includes("gemini_generate_content");
-  if (canGemini && (entry.billingUnit === "image" || /image|imagen/i.test(entry.modelName))) {
+  if (canGemini && (entry.billingUnit === "image" || /image/i.test(entry.modelName) || isNanoImageModel(entry.modelName, entry.upstreamModel))) {
     return "gemini_generate_content";
   }
   return null;
@@ -60,16 +62,16 @@ export function isImageModel(entry: CatalogEntry): boolean {
 }
 
 function collectImageModels(entries: readonly CatalogEntry[]): ImagePlaygroundModel[] {
-  const map = new Map<string, ImagePlaygroundProtocol>();
+  const map = new Map<string, ImagePlaygroundModel>();
   for (const e of entries) {
     const protocol = imageModelProtocol(e);
     if (!protocol) continue;
     // 优先保留已匹配的协议（同名模型一般协议一致）
-    if (!map.has(e.modelName)) map.set(e.modelName, protocol);
+    if (!map.has(e.modelName)) {
+      map.set(e.modelName, { name: e.modelName, protocol, nano: isNanoImageModel(e.modelName, e.upstreamModel) });
+    }
   }
-  return [...map.entries()]
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([name, protocol]) => ({ name, protocol }));
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 async function currentSession() {

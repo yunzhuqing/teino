@@ -7,11 +7,15 @@ import { selectPeriod } from "../billing/pricing";
 import type { UsageMetrics } from "../billing/rules";
 import { sha256 } from "../crypto";
 import type { ApiType } from "../db/schema";
+import { isNanoImageModel } from "../image-sizes";
 import { convertErrorBody } from "./convert";
 import { buildGeminiImageRequest, buildOpenAIImageResponse } from "./gemini-images";
 import { callUpstream, errorResponse, extractKey, parseJsonObject, pickHeaders } from "./http";
+import { resolveImageDimensions } from "./image-dimensions";
 import { materializeImageUrls } from "./image-storage";
 import { writeLog, type LogEntry } from "./logs";
+import { buildNativeImageRequest } from "./native-images";
+import { buildOpenRouterEdit, isOpenRouterEdit } from "./openrouter-images";
 import { parseJson } from "./protocol/shared";
 import { loadRoutingContext, toBillingTarget, type CandidateWithSecret } from "./repository";
 import { requestLogMetadata } from "./request-host";
@@ -48,15 +52,6 @@ function readPriorityTier(req: Request, body: Record<string, unknown> | null, fo
     if (typeof v === "string" && v.trim()) return v.trim();
   }
   return req.headers.get("x-gateway-priority")?.trim() || null;
-}
-
-/** 复制一份 multipart 表单并把 model 换成上游模型名。 */
-function upstreamImageForm(form: FormData, upstreamModel: string, wantsUrl: boolean): FormData {
-  const next = new FormData();
-  for (const [key, value] of form) next.append(key, value);
-  next.set("model", upstreamModel);
-  if (wantsUrl) next.delete("response_format");
-  return next;
 }
 
 /**
@@ -135,15 +130,31 @@ export async function handleImageRequest(
       plan = plan.filter((target) => upstreamApiType(target, API_TYPE) !== GEMINI);
     }
   }
+  const needsOpenRouterEdit = (target: CandidateWithSecret) =>
+    upstreamApiType(target, API_TYPE) === API_TYPE && isOpenRouterEdit(target.provider.baseUrl, operation);
+  let openRouterEdit: Awaited<ReturnType<typeof buildOpenRouterEdit>> | undefined;
+  if (form && plan.some(needsOpenRouterEdit)) {
+    try {
+      openRouterEdit = await buildOpenRouterEdit(form);
+    } catch (err) {
+      requestError = errMsg(err);
+      plan = plan.filter((target) => !needsOpenRouterEdit(target));
+    }
+  }
   plan = plan.slice(0, MAX_ATTEMPTS);
+
+  const nano = resolveImageDimensions((key) => form ? form.get(key) : body?.[key], "nano");
+  const nativeSize = (target: CandidateWithSecret) =>
+    isNanoImageModel(model, target.upstreamModel) ? nano.size : undefined;
 
   const imageFacts = (target: CandidateWithSecret, period: string, outputImages: number) => {
     const facts = extractImageFacts({ operation, body, form, priorityTier, period, outputImages });
-    if (upstreamApiType(target, API_TYPE) !== GEMINI || !geminiRequest) return facts;
+    if (upstreamApiType(target, API_TYPE) !== GEMINI || !geminiRequest) {
+      return nativeSize(target) ? { ...facts, ...nano } : facts;
+    }
     return {
       ...facts,
-      resolution: geminiRequest.imageConfig.imageSize ?? facts.resolution,
-      aspectRatio: geminiRequest.imageConfig.aspectRatio,
+      ...geminiRequest.dimensions,
       hasReferenceImage: geminiRequest.inputImages > 0,
       inputImages: geminiRequest.inputImages,
     };
@@ -254,11 +265,10 @@ export async function handleImageRequest(
     const convertedRequest = upstream === GEMINI ? geminiRequest : undefined;
     const converting = convertedRequest !== undefined;
     // URL 由网关保证，原生 Images 上游可返回它的默认格式。
-    const nativeBody: Record<string, unknown> = { ...body, model: target.upstreamModel };
-    if (wantsUrl) delete nativeBody.response_format;
-    const upstreamBody: BodyInit = convertedRequest?.json
-      ?? (form ? upstreamImageForm(form, target.upstreamModel, wantsUrl) : JSON.stringify(nativeBody));
-    const contentTypeOut = form && !converting ? null : "application/json";
+    // 只改写本次上游请求；原始表单和 edits 语义保留给故障转移、日志与计费。
+    const routerEdit = openRouterEdit && needsOpenRouterEdit(target) ? openRouterEdit : undefined;
+    const upstreamBody = convertedRequest?.json
+      ?? buildNativeImageRequest(routerEdit?.body ?? body, routerEdit ? null : form, target.upstreamModel, wantsUrl, nativeSize(target));
 
     log.attempts++;
     log.providerId = target.provider.id;
@@ -267,7 +277,10 @@ export async function handleImageRequest(
 
     let res: Response;
     try {
-      res = await callUpstream(req, upstream, target, upstreamBody, { operation, contentType: contentTypeOut });
+      res = await callUpstream(req, upstream, target, upstreamBody, {
+        operation: routerEdit?.operation ?? operation,
+        contentType: typeof upstreamBody === "string" ? "application/json" : null,
+      });
     } catch (err) {
       errors.push(`${target.provider.name}: ${errMsg(err)}`);
       if (req.signal.aborted) break;

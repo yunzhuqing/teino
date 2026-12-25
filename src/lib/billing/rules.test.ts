@@ -216,6 +216,7 @@ test("extractGatewayFacts 与 extractImageFacts 准确提取条件与输入图�
   assert.equal(gemFacts.operation, "image_edit");
   assert.equal(gemFacts.resolution, "2K");
   assert.equal(gemFacts.aspectRatio, "16:9");
+  assert.equal(gemFacts.size, "2720x1530");
   assert.equal(gemFacts.inputImages, 2);
   assert.equal(gemFacts.hasReferenceImage, true);
   assert.equal(gemFacts.webSearch, true);

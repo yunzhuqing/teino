@@ -1,5 +1,6 @@
 import type { ApiType } from "../db/schema";
 import type { ImageOperation } from "../gateway/upstream";
+import { nanoPreset } from "../image-sizes";
 import type { BillingFacts, FactPrimitive } from "./rules";
 
 /**
@@ -113,7 +114,7 @@ export function extractGatewayFacts(params: {
   const resolution = imgCfg ? str(imgCfg.imageSize ?? imgCfg.image_size) : str(body.resolution);
   const aspectRatio = imgCfg ? str(imgCfg.aspectRatio ?? imgCfg.aspect_ratio) : str(body.aspect_ratio ?? body.aspectRatio);
   const quality = str(body.quality);
-  const size = str(body.size);
+  const size = (imgCfg && nanoPreset(aspectRatio, resolution)?.size) ?? str(body.size);
 
   const extras: Record<string, FactPrimitive> = {
     apiType: params.apiType,
