@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  ADMIN_IMAGE_OWNER_ID,
+  MAX_FOLDER_UPLOAD_BYTES,
   deleteUserImage,
   listUserImages,
   materializeImageUrls,
@@ -12,6 +14,7 @@ import {
   saveOpenAIImages,
   serveImageResult,
   serveUserImage,
+  uploadUserImage,
   type ImageResultsBucket,
 } from "./image-storage";
 
@@ -252,4 +255,100 @@ test("renameUserImage 支持原地重命名、保留元数据与创建时间、�
   // 管理员可重命名任意用户的图片
   const adminRenamed = await renameUserImage(keyA, "官方封面", undefined, getBucket);
   assert.deepEqual(adminRenamed, { ok: true, name: "官方封面" });
+});
+
+test("uploadUserImage 保存用户上传图片并标记 source=user，AI 与历史图片默认为 source=ai", async () => {
+  const { objects, getBucket } = fixtureBucket();
+  const pngBytes = Buffer.from(PNG, "base64");
+  const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
+  const webpBytes = Buffer.from("RIFF\x24\x00\x00\x00WEBP", "binary");
+  const gifBytes = Buffer.from("GIF89a\x01\x00\x01\x00", "binary");
+
+  // 上传 PNG、JPG、WebP（不依赖客户端伪造的 MIME 类型，按真实文件头识别）
+  const pngRes = await uploadUserImage(new File([pngBytes], "我的/参考图.png", { type: "application/octet-stream" }), USER_A, getBucket);
+  assert.equal(pngRes.ok, true);
+  if (!pngRes.ok) return;
+  assert.equal(pngRes.item.source, "user");
+  assert.equal(pngRes.item.name, "我的 参考图.png");
+  assert.equal(pngRes.item.contentType, "image/png");
+  assert.equal(pngRes.item.model, null);
+  assert.equal(pngRes.item.operation, null);
+  assert.ok(parseUserImageKey(pngRes.item.key, USER_A));
+
+  const jpgRes = await uploadUserImage(new File([jpegBytes], "photo.jpg", { type: "image/jpeg" }), USER_A, getBucket);
+  assert.equal(jpgRes.ok, true);
+  if (jpgRes.ok) assert.equal(jpgRes.item.contentType, "image/jpeg");
+
+  const webpRes = await uploadUserImage(new File([webpBytes], "sticker.webp", { type: "image/webp" }), ADMIN_IMAGE_OWNER_ID, getBucket);
+  assert.equal(webpRes.ok, true);
+  if (webpRes.ok) {
+    assert.equal(webpRes.item.userId, ADMIN_IMAGE_OWNER_ID);
+    assert.equal(webpRes.item.source, "user");
+    assert.equal(webpRes.item.contentType, "image/webp");
+  }
+
+  // 重命名用户上传图片后仍保留 source=user
+  const renamed = await renameUserImage(pngRes.item.key, "产品主图", USER_A, getBucket);
+  assert.deepEqual(renamed, { ok: true, name: "产品主图" });
+
+  // AI 生成保存的图片标记为 source=ai
+  const [aiKey] = await saveOpenAIImages(
+    { data: [{ b64_json: PNG }] },
+    GATEWAY,
+    { getBucket, userId: USER_A, model: "gpt-image-2.6-sunburst", operation: "generations" },
+  );
+  assert.equal(objects.get(aiKey)?.customMetadata?.source, "ai");
+
+  // 历史对象缺少 customMetadata.source 时默认视为 source=ai
+  const legacyKey = `images/users/${USER_A}/0000000000001-33333333-3333-4333-8333-333333333333`;
+  objects.set(legacyKey, {
+    bytes: pngBytes,
+    contentType: "image/png",
+    customMetadata: { userId: USER_A, model: "legacy-model" },
+    uploaded: new Date("2026-01-01T00:00:00.000Z"),
+  });
+
+  const listA = await listUserImages({ userId: USER_A, getBucket });
+  const byKey = new Map(listA.items.map((item) => [item.key, item]));
+  assert.equal(byKey.get(pngRes.item.key)?.source, "user");
+  assert.equal(byKey.get(pngRes.item.key)?.name, "产品主图");
+  assert.equal(byKey.get(aiKey)?.source, "ai");
+  assert.equal(byKey.get(legacyKey)?.source, "ai");
+
+  // 校验失败分支：无效用户、空文件、超大文件、非支持格式（文本/GIF）、缺少 R2 绑定
+  assert.deepEqual(await uploadUserImage(new File([pngBytes], "a.png"), "not-a-uuid", getBucket), {
+    ok: false,
+    status: 400,
+    error: "无效的用户标识",
+  });
+  assert.deepEqual(await uploadUserImage(new File([], "empty.png"), USER_A, getBucket), {
+    ok: false,
+    status: 400,
+    error: "图片文件不能为空",
+  });
+  const oversizedBlob = {
+    size: MAX_FOLDER_UPLOAD_BYTES + 1,
+    name: "huge.png",
+    arrayBuffer: async () => new ArrayBuffer(0),
+  } as unknown as File;
+  assert.deepEqual(await uploadUserImage(oversizedBlob, USER_A, getBucket), {
+    ok: false,
+    status: 400,
+    error: "单张图片不能超过 20 MB",
+  });
+  assert.deepEqual(await uploadUserImage(new File([Buffer.from("hello")], "fake.png", { type: "image/png" }), USER_A, getBucket), {
+    ok: false,
+    status: 400,
+    error: "仅支持上传 PNG、JPG 或 WebP 图片",
+  });
+  assert.deepEqual(await uploadUserImage(new File([gifBytes], "anim.gif", { type: "image/gif" }), USER_A, getBucket), {
+    ok: false,
+    status: 400,
+    error: "仅支持上传 PNG、JPG 或 WebP 图片",
+  });
+  assert.deepEqual(await uploadUserImage(new File([pngBytes], "a.png"), USER_A, () => undefined), {
+    ok: false,
+    status: 503,
+    error: "未检测到 R2 图片存储绑定",
+  });
 });

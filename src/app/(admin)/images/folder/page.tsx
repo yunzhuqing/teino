@@ -4,7 +4,7 @@ import { ImageFolder } from "@/components/image-folder";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
-import { listUserImages } from "@/lib/gateway/image-storage";
+import { ADMIN_IMAGE_OWNER_ID, listUserImages } from "@/lib/gateway/image-storage";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 
 export default async function ImageFolderPage() {
@@ -24,7 +24,7 @@ export default async function ImageFolderPage() {
         initialCursor={folder.nextCursor}
         storageAvailable={folder.storageAvailable}
         isAdmin={true}
-        users={userRows}
+        users={[{ id: ADMIN_IMAGE_OWNER_ID, name: "管理员" }, ...userRows]}
       />
     );
   }

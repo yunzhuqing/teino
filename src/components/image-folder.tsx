@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -13,13 +13,16 @@ import {
   Maximize2,
   Pencil,
   RefreshCw,
+  Sparkles,
   Trash2,
+  Upload,
+  User,
   WandSparkles,
   X,
 } from "lucide-react";
 import { EmptyState, PageHeader, Pill } from "./ui";
-import type { SavedImageItem } from "@/lib/gateway/image-storage";
-import { buildFolderEditHref, MAX_UPLOAD_IMAGES } from "@/lib/image-upload";
+import type { SavedImageItem, SavedImageSource } from "@/lib/gateway/image-storage";
+import { buildFolderEditHref, MAX_UPLOAD_IMAGES, selectUploadFiles } from "@/lib/image-upload";
 
 export interface FolderUserOption {
   id: string;
@@ -33,6 +36,8 @@ export interface ImageFolderProps {
   isAdmin: boolean;
   users?: FolderUserOption[];
 }
+
+type SourceFilter = "all" | SavedImageSource;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -59,7 +64,14 @@ function imageUrl(key: string, download = false): string {
 }
 
 function displayTitle(item: SavedImageItem): string {
-  return item.name || item.model || "未命名图片";
+  return item.name || item.model || (item.source === "user" ? "上传图片" : "未命名图片");
+}
+
+function sourceLabel(item: SavedImageItem): string {
+  if (item.source === "user") return "用户";
+  if (item.operation === "edits") return "AI 编辑";
+  if (item.operation === "generations") return "AI 生成";
+  return "AI";
 }
 
 export function ImageFolder({ initialItems, initialCursor, storageAvailable, isAdmin, users = [] }: ImageFolderProps) {
@@ -68,10 +80,13 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
   const [nextCursor, setNextCursor] = useState<string | null>(initialCursor);
   const [available, setAvailable] = useState(storageAvailable);
   const [selectedUserId, setSelectedUserId] = useState("");
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [selectMode, setSelectMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
@@ -79,9 +94,12 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
   const [error, setError] = useState("");
   const [previewItem, setPreviewItem] = useState<SavedImageItem | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
 
   const userNameMap = new Map(users.map((u) => [u.id, u.name]));
   const createHref = isAdmin ? "/images" : "/console/images";
+  const visibleItems = sourceFilter === "all" ? items : items.filter((item) => item.source === sourceFilter);
   const hasSelection = selectedKeys.length > 0;
   const selecting = selectMode || hasSelection;
 
@@ -107,6 +125,90 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
   function openInStudio(keys: readonly string[]) {
     if (!keys.length) return;
     router.push(buildFolderEditHref(createHref, keys));
+  }
+
+  function openUploadPicker() {
+    if (!available || uploading) return;
+    fileInputRef.current?.click();
+  }
+
+  async function handleUploadFiles(fileList: FileList | File[]) {
+    if (!available || uploading) return;
+    const { accepted, error: selectionError } = selectUploadFiles(Array.from(fileList), 0, MAX_UPLOAD_IMAGES);
+    if (accepted.length === 0) {
+      if (selectionError) setError(selectionError);
+      return;
+    }
+
+    setUploading(true);
+    setError(selectionError);
+    try {
+      const form = new FormData();
+      for (const file of accepted) form.append("files", file);
+      if (isAdmin && selectedUserId) form.set("userId", selectedUserId);
+
+      const res = await fetch("/api/images/folder", {
+        method: "POST",
+        body: form,
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        setError(data?.error?.message || `上传失败（HTTP ${res.status}）`);
+        return;
+      }
+
+      const uploaded: SavedImageItem[] = Array.isArray(data.items) ? data.items : [];
+      if (uploaded.length > 0) {
+        setAvailable(true);
+        setItems((prev) => {
+          const uploadedKeys = new Set(uploaded.map((item) => item.key));
+          return [...uploaded, ...prev.filter((item) => !uploadedKeys.has(item.key))];
+        });
+        if (sourceFilter === "ai") setSourceFilter("all");
+      }
+
+      const messages: string[] = [];
+      if (selectionError) messages.push(selectionError);
+      if (Array.isArray(data.errors) && data.errors.length > 0) {
+        messages.push(...data.errors.map((msg: unknown) => String(msg)));
+      }
+      setError(messages.join("；"));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "上传图片失败");
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  function handleDragEnter(event: DragEvent<HTMLDivElement>) {
+    if (!available || uploading || !event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDragging(true);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!available || uploading || !event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (!available || !event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setIsDragging(false);
+  }
+
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    if (!available || uploading) return;
+    event.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDragging(false);
+    if (event.dataTransfer.files.length > 0) {
+      void handleUploadFiles(event.dataTransfer.files);
+    }
   }
 
   function startRename(item: SavedImageItem) {
@@ -216,17 +318,44 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
   }
 
   return (
-    <>
+    <div
+      className="relative"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files?.length) void handleUploadFiles(e.target.files);
+        }}
+      />
+
+      {isDragging && (
+        <div className="pointer-events-none fixed inset-4 z-50 flex items-center justify-center rounded-3xl border-2 border-dashed border-violet-500 bg-violet-50/90 backdrop-blur-sm">
+          <div className="flex flex-col items-center gap-2 text-center text-violet-800">
+            <Upload className="size-8" />
+            <div className="text-base font-semibold">松开即可上传图片到文件夹</div>
+            <div className="text-xs text-violet-600">支持 PNG、JPG、WebP，单张不超过 20 MB，单次最多 {MAX_UPLOAD_IMAGES} 张</div>
+          </div>
+        </div>
+      )}
+
       <PageHeader
         title="图片文件夹"
-        description={isAdmin ? "查看并管理所有用户保存的图片，可直接编辑、重命名或按顺序多选创作新图" : "自动保存你生成与编辑成功的图片，可直接编辑、重命名或按顺序多选创作新图"}
+        description={isAdmin ? "查看并管理所有用户保存或上传的图片，可直接编辑、重命名或按顺序多选创作新图" : "保存你上传与 AI 生成/编辑的图片，可直接编辑、重命名或按顺序多选创作新图"}
         action={
           <div className="flex flex-wrap items-center gap-2">
             {isAdmin && users.length > 0 && (
               <select
                 aria-label="按用户筛选"
                 value={selectedUserId}
-                disabled={loading}
+                disabled={loading || uploading}
                 onChange={(e) => {
                   const next = e.target.value;
                   setSelectedUserId(next);
@@ -240,7 +369,30 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
                 ))}
               </select>
             )}
-            {items.length > 0 && (
+            {available && (items.length > 0 || sourceFilter !== "all") && (
+              <select
+                aria-label="按来源筛选"
+                value={sourceFilter}
+                onChange={(e) => setSourceFilter(e.target.value as SourceFilter)}
+                className="h-9 rounded-xl border border-zinc-900/10 bg-white/80 px-3 text-xs text-zinc-700 outline-none focus:border-violet-400"
+              >
+                <option value="all">全部来源</option>
+                <option value="ai">AI</option>
+                <option value="user">用户上传</option>
+              </select>
+            )}
+            {available && (
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={openUploadPicker}
+                className="btn-ghost h-9 px-3 text-xs"
+              >
+                {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+                {uploading ? "上传中…" : "上传图片"}
+              </button>
+            )}
+            {visibleItems.length > 0 && (
               <button
                 type="button"
                 onClick={() => {
@@ -255,7 +407,7 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
             )}
             <button
               type="button"
-              disabled={loading}
+              disabled={loading || uploading}
               onClick={() => void fetchFolder()}
               className="btn-ghost h-9 px-3 text-xs"
             >
@@ -327,27 +479,52 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
           <EmptyState
             icon={<FolderOpen className="size-5" />}
             title="未检测到 R2 图片存储绑定"
-            hint="请在 Cloudflare Workers 中绑定 IMAGE_RESULTS（R2 Bucket），生成或编辑成功后的图片会自动保存到该文件夹。"
+            hint="请在 Cloudflare Workers 中绑定 IMAGE_RESULTS（R2 Bucket），上传、生成或编辑成功后的图片会自动保存到该文件夹。"
           />
         </div>
       ) : items.length === 0 ? (
-        <div className="glass">
+        <div className="glass flex flex-col items-center pb-12">
           <EmptyState
             icon={<FolderOpen className="size-5" />}
             title="图片文件夹还是空的"
-            hint="在图片创作页或通过 API 生成 / 编辑图片后，成品会自动保存在这里。"
+            hint="点击下方上传本地 PNG / JPG / WebP 图片（也支持拖拽上传），或在图片创作页生成 / 编辑后自动保存。"
           />
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={openUploadPicker}
+            className="btn-primary -mt-8 h-9 px-4 text-xs"
+          >
+            {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+            {uploading ? "上传中…" : "上传图片"}
+          </button>
+        </div>
+      ) : visibleItems.length === 0 ? (
+        <div className="glass flex flex-col items-center pb-12">
+          <EmptyState
+            icon={<FolderOpen className="size-5" />}
+            title={sourceFilter === "user" ? "暂无用户上传的图片" : "暂无 AI 生成或编辑的图片"}
+            hint="你可以切换来源筛选，或直接上传新图片到文件夹。"
+          />
+          <button
+            type="button"
+            onClick={() => setSourceFilter("all")}
+            className="btn-ghost -mt-8 h-9 px-4 text-xs"
+          >
+            查看全部来源
+          </button>
         </div>
       ) : (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {items.map((item) => {
+            {visibleItems.map((item) => {
               const owner = isAdmin ? (userNameMap.get(item.userId) ?? item.userId.slice(0, 8)) : null;
               const deleting = deletingKey === item.key;
               const isRenaming = renamingKey === item.key;
               const orderIndex = selectedKeys.indexOf(item.key);
               const isSelected = orderIndex >= 0;
               const title = displayTitle(item);
+              const isUserUpload = item.source === "user";
               return (
                 <figure
                   key={item.key}
@@ -433,11 +610,18 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
                       </form>
                     ) : (
                       <div className="flex items-center gap-1.5">
-                        {item.operation && (
-                          <Pill className={`shrink-0 ${item.operation === "edits" ? "text-violet-700" : "text-sky-700"}`}>
-                            {item.operation === "edits" ? "编辑" : "生成"}
-                          </Pill>
-                        )}
+                        <Pill
+                          className={`shrink-0 gap-1 ${
+                            isUserUpload
+                              ? "border-emerald-500/20 bg-emerald-50/90 text-emerald-700"
+                              : item.operation === "edits"
+                                ? "border-violet-500/20 bg-violet-50/90 text-violet-700"
+                                : "border-sky-500/20 bg-sky-50/90 text-sky-700"
+                          }`}
+                        >
+                          {isUserUpload ? <User size={11} /> : <Sparkles size={11} />}
+                          {sourceLabel(item)}
+                        </Pill>
                         <span className="min-w-0 flex-1 truncate font-medium text-zinc-800" title={title}>
                           {title}
                         </span>
@@ -523,6 +707,11 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
       >
         {previewItem && (
           <div className="relative" onClick={(e) => e.stopPropagation()}>
+            <div className="absolute top-3 left-3 flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-sm">
+              {previewItem.source === "user" ? <User size={13} className="text-emerald-300" /> : <Sparkles size={13} className="text-violet-300" />}
+              <span>{previewItem.source === "user" ? "用户上传" : sourceLabel(previewItem)}</span>
+              <span className="max-w-[40vw] truncate text-white/80">· {displayTitle(previewItem)}</span>
+            </div>
             <div className="absolute top-3 right-3 flex items-center gap-2">
               <button
                 type="button"
@@ -558,6 +747,6 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
           </div>
         )}
       </dialog>
-    </>
+    </div>
   );
 }

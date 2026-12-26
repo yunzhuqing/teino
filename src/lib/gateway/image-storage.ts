@@ -53,16 +53,26 @@ declare global {
   }
 }
 
+export type SavedImageSource = "user" | "ai";
+
+/** 管理员未筛选具体用户时上传图片使用的默认归属标识（不会与普通用户 UUID 冲突）。 */
+export const ADMIN_IMAGE_OWNER_ID = "00000000-0000-4000-8000-000000000000";
+export const MAX_FOLDER_UPLOAD_BYTES = 20 * 1024 * 1024;
+const UPLOAD_FORMATS = new Set(["image/png", "image/jpeg", "image/webp"]);
+
 export interface SaveImageContext {
   userId?: string;
   model?: string;
   operation?: "generations" | "edits";
+  source?: SavedImageSource;
+  name?: string;
 }
 
 export interface SavedImageItem {
   key: string;
   userId: string;
   name: string | null;
+  source: SavedImageSource;
   contentType: string;
   size: number;
   createdAt: string;
@@ -126,10 +136,14 @@ function buildArchiveKey(userId: string | undefined, now: number): string {
 }
 
 function buildCustomMetadata(ctx: SaveImageContext | undefined, now: number): Record<string, string> | undefined {
-  const meta: Record<string, string> = { createdAt: new Date(now).toISOString() };
+  const meta: Record<string, string> = {
+    createdAt: new Date(now).toISOString(),
+    source: ctx?.source ?? "ai",
+  };
   if (ctx?.userId && UUID_RE.test(ctx.userId)) meta.userId = ctx.userId;
   if (ctx?.model?.trim()) meta.model = ctx.model.trim().slice(0, 120);
   if (ctx?.operation) meta.operation = ctx.operation;
+  if (ctx?.name?.trim()) meta.name = sanitizeImageName(ctx.name);
   return meta;
 }
 
@@ -332,10 +346,12 @@ export async function listUserImages(options: {
     if (!FORMATS.has(contentType)) continue;
     const meta = obj.customMetadata ?? {};
     const op = meta.operation === "edits" || meta.operation === "generations" ? meta.operation : null;
+    const source: SavedImageSource = meta.source === "user" ? "user" : "ai";
     items.push({
       key: obj.key,
       userId: parsed.userId,
       name: meta.name || null,
+      source,
       contentType,
       size: obj.size,
       createdAt: meta.createdAt || obj.uploaded.toISOString(),
@@ -353,6 +369,70 @@ export async function listUserImages(options: {
     items,
     nextCursor: listed.truncated && listed.cursor ? listed.cursor : null,
     storageAvailable: true,
+  };
+}
+
+/** 将用户手动上传的 PNG/JPG/WebP 图片保存到其 R2 图片文件夹，并标记 source=user。 */
+export async function uploadUserImage(
+  file: Blob & { name?: string },
+  userId: string,
+  getBucket = imageBucket,
+): Promise<{ ok: true; item: SavedImageItem } | { ok: false; status: number; error: string }> {
+  if (!UUID_RE.test(userId)) {
+    return { ok: false, status: 400, error: "无效的用户标识" };
+  }
+  if (file.size <= 0) {
+    return { ok: false, status: 400, error: "图片文件不能为空" };
+  }
+  if (file.size > MAX_FOLDER_UPLOAD_BYTES) {
+    return { ok: false, status: 400, error: "单张图片不能超过 20 MB" };
+  }
+  const bucket = getBucket();
+  if (!bucket) {
+    return { ok: false, status: 503, error: "未检测到 R2 图片存储绑定" };
+  }
+
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (bytes.byteLength <= 0) {
+    return { ok: false, status: 400, error: "图片文件不能为空" };
+  }
+  if (bytes.byteLength > MAX_FOLDER_UPLOAD_BYTES) {
+    return { ok: false, status: 400, error: "单张图片不能超过 20 MB" };
+  }
+
+  const contentType = imageMimeType(bytes);
+  if (!contentType || !UPLOAD_FORMATS.has(contentType)) {
+    return { ok: false, status: 400, error: "仅支持上传 PNG、JPG 或 WebP 图片" };
+  }
+
+  const name = file.name ? sanitizeImageName(file.name) : "";
+  const now = Date.now();
+  const key = buildArchiveKey(userId, now);
+  const createdAt = new Date(now).toISOString();
+  const customMetadata = buildCustomMetadata({
+    userId,
+    source: "user",
+    name: name || undefined,
+  }, now);
+
+  await bucket.put(key, bytes, {
+    httpMetadata: { contentType },
+    ...(customMetadata ? { customMetadata } : {}),
+  });
+
+  return {
+    ok: true,
+    item: {
+      key,
+      userId,
+      name: name || null,
+      source: "user",
+      contentType,
+      size: bytes.byteLength,
+      createdAt,
+      model: null,
+      operation: null,
+    },
   };
 }
 
