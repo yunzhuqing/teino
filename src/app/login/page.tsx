@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { ArrowDown, Bot, Clapperboard, ImagePlus, LayoutTemplate, Network, Table2 } from "lucide-react";
+import { ButterflyIcon } from "@/components/butterfly-icon";
 import { ButterflyParticleHero } from "@/components/butterfly-particle-hero";
 import { StudioShowcaseVisual } from "@/components/studio-showcase-visual";
 import { LoginForm } from "./login-form";
@@ -29,11 +30,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <header className="relative z-30 mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-5 py-6 sm:px-8">
           <a href="#" className="inline-flex items-center gap-2.5 text-stone-100 transition hover:opacity-90">
             <span className="flex size-7 items-center justify-center rounded-lg border border-white/15 bg-white/[0.06]">
-              <svg viewBox="0 0 24 24" className="size-4 fill-none stroke-current" strokeWidth="1.7" aria-hidden>
-                <path d="M12 12C9.5 6.5 4.5 5 3.5 8.5c-.8 2.8 1.5 5.2 4.5 5.5-2.2.8-3.2 3-1.8 4.8 1.4 1.8 4.4.4 5.8-3.8 1.4 4.2 4.4 5.6 5.8 3.8 1.4-1.8.4-4-1.8-4.8 3-.3 5.3-2.7 4.5-5.5C19.5 5 14.5 6.5 12 12Z" />
-              </svg>
+              <ButterflyIcon className="size-4" />
             </span>
-            <span className="font-display text-xs font-semibold tracking-[0.22em] text-stone-100 uppercase">TEINO</span>
+            <span className="font-display text-xs font-semibold tracking-[0.22em] text-stone-100 uppercase">RAREWING</span>
           </a>
 
           <nav aria-label="平台能力" className="hidden items-center gap-7 text-xs text-stone-400 md:flex">
@@ -157,7 +156,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <div className="min-w-0 space-y-4">
             <div className="inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.2em] text-amber-300/90 uppercase">
               <ArrowDown className="size-3.5" />
-              TEINO WORKSPACE
+              RAREWING WORKSPACE
             </div>
             <h2 className="font-display text-3xl font-semibold tracking-tight text-stone-100">
               进入你的 AI 创作与控制台

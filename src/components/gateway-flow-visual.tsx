@@ -73,7 +73,7 @@ export function GatewayFlowVisual({
         <div className="flex min-w-0 items-center gap-2">
           <span className="inline-flex size-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]" />
           <span className="truncate font-mono text-[11px] font-medium tracking-wider text-teal-200/90 uppercase">
-            {mode === "landing" ? "TEINO ROUTING ENGINE" : "LIVE TOPOLOGY"}
+            {mode === "landing" ? "RAREWING ROUTING ENGINE" : "LIVE TOPOLOGY"}
           </span>
         </div>
         <span className="shrink-0 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-stone-300">
@@ -87,7 +87,7 @@ export function GatewayFlowVisual({
           viewBox="0 0 540 262"
           className="block h-auto w-full select-none"
           role="img"
-          aria-label="Teino AI Gateway 多协议路由与故障转移实时拓扑图"
+          aria-label="Rarewing AI Gateway 多协议路由与故障转移实时拓扑图"
         >
           <defs>
             <linearGradient id="jadeLane" x1="0%" y1="0%" x2="100%" y2="0%">
@@ -200,8 +200,8 @@ export function GatewayFlowVisual({
             <circle r="54" fill="url(#coreGlow)" className="core-breathe" />
             <circle r="38" fill="none" stroke="rgba(45, 212, 191, 0.22)" strokeWidth="1" className="flow-track" />
             <circle r="30" fill="#132927" stroke="rgba(45, 212, 191, 0.58)" strokeWidth="1.4" />
-            <text y="-4" textAnchor="middle" fill="#ccfbf1" fontSize="10.5" fontWeight="700" letterSpacing="1.2" fontFamily="var(--font-display)">
-              TEINO
+            <text y="-4" textAnchor="middle" fill="#ccfbf1" fontSize="8.2" fontWeight="700" letterSpacing="0.5" fontFamily="var(--font-display)">
+              RAREWING
             </text>
             <text y="10" textAnchor="middle" fill="#f59e0b" fontSize="8" fontWeight="600" letterSpacing="0.9" fontFamily="var(--font-mono)">
               IR CORE

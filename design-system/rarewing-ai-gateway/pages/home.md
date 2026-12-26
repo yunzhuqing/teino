@@ -1,10 +1,10 @@
-# Home Page Design Specification — Teino Platform
+# Home Page Design Specification — Rarewing Platform
 
 > Overrides and extends `../MASTER.md` for `/` (Admin Overview Home), `/login` (Unauthenticated Entry Showcase), and `/console` (Developer Console Home).
 
 ## Product Positioning
 
-Teino is an **All-in-One AI Creation Studio & Unified Multi-Provider Gateway** supporting:
+Rarewing is an **All-in-One AI Creation Studio & Unified Multi-Provider Gateway** supporting:
 1. **AI Gateway (`AI 网关`)** — multi-protocol conversion, tag routing, weighted priority failover, billing
 2. **Images (`图片创作`)** — live text-to-image & image-editing studio (`/images`, `/console/images`)
 3. **Videos (`视频生成`)** — storyboard & motion video creation (`/videos/generate`, `/console/videos/generate`)

@@ -1,12 +1,12 @@
-# Design System Master File — Teino AI Gateway
+# Design System Master File — Rarewing AI Gateway
 
-> **LOGIC:** When building a specific page, first check `design-system/teino-ai-gateway/pages/[page-name].md`.
+> **LOGIC:** When building a specific page, first check `design-system/rarewing-ai-gateway/pages/[page-name].md`.
 > If that file exists, its rules **override** this Master file.
 > If not, strictly follow the rules below.
 
 ---
 
-**Project:** Teino AI Gateway
+**Project:** Rarewing AI Gateway
 **Direction:** Warm Architectural Mineral & Deep Jade Telemetry
 **Style:** Tactile Swiss Precision + Warm Paper-Glass Surfaces
 **Design Dials:** Variance 7/10 (Balanced / Asymmetric) | Motion 8/10 (Choreographed Telemetry) | Density 7/10 (Standard Operational)

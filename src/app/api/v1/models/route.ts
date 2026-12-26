@@ -16,6 +16,6 @@ export async function GET(req: Request) {
   const names = [...new Set(visibleEntries(catalog, [tagIds]).map((c) => c.modelName))];
   return Response.json({
     object: "list",
-    data: names.map((id) => ({ id, object: "model", created: 0, owned_by: "teino-gateway" })),
+    data: names.map((id) => ({ id, object: "model", created: 0, owned_by: "rarewing-gateway" })),
   });
 }

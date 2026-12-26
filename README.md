@@ -1,4 +1,4 @@
-# Teino AI Gateway
+# Rarewing AI Gateway
 
 AI 网关，基于 Next.js 16 (App Router) + TypeScript + Drizzle ORM + Neon Postgres，部署在 Vercel。
 

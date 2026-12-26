@@ -110,7 +110,7 @@ async function DashboardOverview() {
         <div className="relative z-30 flex flex-wrap items-center justify-between gap-3 text-[11px]">
           <div className="flex items-center gap-2 font-mono tracking-[0.2em] text-stone-300 uppercase">
             <span className="size-1.5 rounded-full bg-teal-400 shadow-[0_0_8px_#2dd4bf]" />
-            <span>TEINO PLATFORM</span>
+            <span>RAREWING PLATFORM</span>
           </div>
           <div className="flex flex-wrap items-center gap-4 font-mono text-stone-400 tabular-nums">
             <span>{counts.providers} PROVIDERS</span>

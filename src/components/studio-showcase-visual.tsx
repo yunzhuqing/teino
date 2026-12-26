@@ -131,7 +131,7 @@ export function StudioShowcaseVisual({
 
       {/* 顶部模式切换栏：6 大能力一键预览 */}
       <div className="relative mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/8 pb-3">
-        <div role="tablist" aria-label="Teino 平台能力演示" className="flex min-w-0 flex-wrap items-center gap-1">
+        <div role="tablist" aria-label="Rarewing 平台能力演示" className="flex min-w-0 flex-wrap items-center gap-1">
           {TABS.map(({ id, label, icon: Icon }) => {
             const active = id === activeTab;
             return (
@@ -310,8 +310,8 @@ function GatewayScene({
         <circle r="52" fill="url(#stCore)" className="core-breathe" />
         <circle r="37" fill="none" stroke="rgba(45,212,191,0.22)" strokeWidth="1" className="flow-track" />
         <circle r="29" fill="#132927" stroke="rgba(45,212,191,0.58)" strokeWidth="1.4" />
-        <text y="-4" textAnchor="middle" fill="#ccfbf1" fontSize="10.5" fontWeight="700" letterSpacing="1.2" fontFamily="var(--font-display)">
-          TEINO
+        <text y="-4" textAnchor="middle" fill="#ccfbf1" fontSize="8" fontWeight="700" letterSpacing="0.45" fontFamily="var(--font-display)">
+          RAREWING
         </text>
         <text y="10" textAnchor="middle" fill="#f59e0b" fontSize="8" fontWeight="600" letterSpacing="0.9" fontFamily="var(--font-mono)">
           CORE
@@ -513,7 +513,7 @@ function PagesScene() {
       <circle cx="70" cy="30" r="4" fill="#34d399" fillOpacity="0.7" />
       <rect x="148" y="22" width="244" height="16" rx="6" fill="rgba(0,0,0,0.3)" />
       <text x="270" y="33" textAnchor="middle" fill="#a8a29e" fontSize="9" fontFamily="var(--font-mono)">
-        teino.app / generated-landing
+        rarewing.app / generated-landing
       </text>
 
       {/* Hero 区装配块 */}

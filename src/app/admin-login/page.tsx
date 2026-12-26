@@ -20,7 +20,7 @@ export default async function AdminLoginPage() {
             <ShieldCheck className="size-6 text-amber-200" />
           </div>
           <div>
-            <h1 className="font-display text-xl font-semibold tracking-tight text-stone-950">Teino AI Gateway</h1>
+            <h1 className="font-display text-xl font-semibold tracking-tight text-stone-950">Rarewing AI Gateway</h1>
             <p className="mt-1 text-sm text-stone-500">管理员登录</p>
           </div>
         </div>

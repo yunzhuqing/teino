@@ -21,7 +21,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Teino — AI 创作与网关平台",
+  title: "Rarewing — AI 创作与网关平台",
   description: "集多供应商 AI 网关与图片、视频、页面、表格、Agent 创作于一体的统一 AI 平台",
 };
 

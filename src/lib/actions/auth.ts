@@ -11,7 +11,7 @@ import { startSession } from "../session-cookie";
 import type { ActionState } from "../types";
 
 // 账号不存在时也跑一次 scrypt，避免通过响应耗时探测邮箱是否注册
-const DUMMY_HASH = hashPassword("teino-dummy-password");
+const DUMMY_HASH = hashPassword("rarewing-dummy-password");
 
 /** 普通用户登录（邮箱 + 密码）。管理员登录在 admin-auth.ts，入口不对外公开 */
 export async function login(_prev: ActionState, fd: FormData): Promise<ActionState> {

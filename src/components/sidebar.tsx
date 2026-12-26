@@ -17,12 +17,12 @@ import {
   LayoutTemplate,
   LogOut,
   Server,
-  Sparkles,
   Table2,
   Tags,
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { ButterflyIcon } from "@/components/butterfly-icon";
 import { logout } from "@/lib/actions/auth";
 import { SIDEBAR_COLLAPSED_COOKIE } from "@/lib/sidebar-cookie";
 
@@ -230,12 +230,12 @@ function Sidebar({ variant, account, collapsed, onToggle }: { variant: NavVarian
         onFocus={showTip}
         onBlur={(e) => leftContainer(e) && fadeOut(tipRef.current)}
       >
-        <Link href={nav.home} data-tip="Teino" className="group/logo mb-5 flex items-center gap-2.5 px-1.5 pt-1">
+        <Link href={nav.home} data-tip="Rarewing" className="group/logo mb-5 flex items-center gap-2.5 px-1.5 pt-1">
           <div className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-700 via-teal-800 to-emerald-900 shadow-[0_8px_20px_-6px_rgba(15,118,110,0.55)] ring-1 ring-inset ring-white/15 transition-[scale,rotate,box-shadow] duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover/logo:scale-105 group-hover/logo:rotate-[12deg] group-hover/logo:shadow-[0_10px_24px_-6px_rgba(15,118,110,0.65)]">
-            <Sparkles className="size-4.5 text-amber-200" />
+            <ButterflyIcon className="size-5 text-amber-200" />
           </div>
           <div className={`leading-tight whitespace-nowrap ${fade(0).className}`} style={fade(0).style}>
-            <div className="font-display text-sm font-semibold tracking-tight text-stone-900">Teino</div>
+            <div className="font-display text-sm font-semibold tracking-tight text-stone-900">Rarewing</div>
             <div className="text-[11px] text-stone-500">{nav.subtitle}</div>
           </div>
         </Link>
