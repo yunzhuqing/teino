@@ -20,16 +20,19 @@ const PATHS: Record<ApiType, string> = {
 export type ImageOperation = "generations" | "edits";
 
 /**
- * 合并入口的操作判定：JSON 体是生成，带 image 文件的 multipart 表单是编辑。
- * 返回 null 表示请求形态无法判定（multipart 里没有 image 文件）。
+ * 合并入口的操作判定：JSON 体是生成，带 image / image[] 文件的 multipart 表单是编辑。
+ * 返回 null 表示请求形态无法判定（multipart 里没有有效图片）。
  *
  * 只用于"一个入口两用"的场景；/v1/images/generations 与 /v1/images/edits
  * 仍各自独立并显式指定操作，不受这里影响。
  */
 export function resolveImageOperation(isMultipart: boolean, form: FormData | null): ImageOperation | null {
   if (!isMultipart) return "generations";
-  const image = form?.get("image");
-  return image === null || image === undefined || image === "" ? null : "edits";
+  if (!form) return null;
+  const hasImage = [...form.getAll("image"), ...form.getAll("image[]")].some(
+    (value) => (typeof value === "string" ? value !== "" : value.size > 0),
+  );
+  return hasImage ? "edits" : null;
 }
 
 export interface UpstreamUrlOptions {

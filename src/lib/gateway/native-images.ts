@@ -5,10 +5,11 @@ export function buildNativeImageRequest(
   model: string,
   wantsUrl: boolean,
   mappedSize?: string,
+  stripDimensionParams = Boolean(mappedSize),
 ): FormData | string {
   const omit = new Set<string>();
   if (wantsUrl) omit.add("response_format");
-  if (mappedSize) {
+  if (mappedSize || stripDimensionParams) {
     omit.add("aspect_ratio");
     omit.add("resolution");
   }

@@ -8,8 +8,9 @@ import {
 } from "lucide-react";
 import { ImageInspiration, StudioIntro } from "./image-inspiration";
 import styles from "./image-playground.module.css";
-import { NANO_ASPECT_RATIOS, NANO_PRESETS, NANO_RESOLUTIONS, nanoPreset, nanoPresetForSize } from "@/lib/image-sizes";
+import { imagePreset, imagePresetForSize, imageSizePresets } from "@/lib/image-sizes";
 import { resultFile, resultSource, type ResultImage } from "@/lib/image-result";
+import { buildImageEditFormData, MAX_UPLOAD_IMAGES, selectUploadFiles } from "@/lib/image-upload";
 import type { ImagePlaygroundData } from "@/lib/playground";
 
 interface GroundingSource {
@@ -19,6 +20,13 @@ interface GroundingSource {
 
 interface ImageErrorResponse {
   error?: { message?: string };
+}
+
+interface UploadedImage {
+  id: string;
+  file: File;
+  url: string;
+  resultIndex: number | null;
 }
 
 const SIZES = ["auto", "1024x1024", "1536x1024", "1024x1536", "1792x1024", "1024x1792"];
@@ -36,14 +44,6 @@ const FORMATS = [
   { value: "b64_json", label: "内嵌图片（Base64）" },
   { value: "url", label: "临时链接（URL）" },
 ];
-
-const pixelOptions = NANO_RESOLUTIONS.map((tier) => (
-  <optgroup key={tier} label={tier}>
-    {NANO_PRESETS.filter((p) => p.resolution === tier).map((p) => (
-      <option key={p.size} value={p.size}>{p.size}（{p.aspectRatio}）</option>
-    ))}
-  </optgroup>
-));
 
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -78,14 +78,13 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
   const [imageSize, setImageSize] = useState("");
   const [useWebSearch, setUseWebSearch] = useState(false);
   const [count, setCount] = useState(1);
-  const [original, setOriginal] = useState<{ file: File; url: string } | null>(null);
+  const [originals, setOriginals] = useState<UploadedImage[]>([]);
   const [maskFile, setMaskFile] = useState<File | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [results, setResults] = useState<ResultImage[]>([]);
   const resultUrls = useMemo(() => results.map(resultSource), [results]);
   const [loadingResult, setLoadingResult] = useState<number | null>(null);
-  const [selectedResult, setSelectedResult] = useState<number | null>(null);
   const [assistantText, setAssistantText] = useState("");
   const [sources, setSources] = useState<GroundingSource[]>([]);
   const [meta, setMeta] = useState<{ provider: string | null; elapsed: number; operation: "generations" | "edits" } | null>(null);
@@ -94,51 +93,85 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
   const promptInput = useRef<HTMLTextAreaElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const maskInput = useRef<HTMLInputElement>(null);
+  const nextUploadId = useRef(0);
+  const originalsRef = useRef<UploadedImage[]>([]);
 
   const activeModel = models.find((m) => m.name === model) ?? models[0];
   const isGemini = activeModel?.protocol === "gemini_generate_content";
-  const showPresets = isGemini || activeModel?.nano;
-  const presetSize = nanoPreset(aspectRatio, imageSize)?.size;
-  const nativeSize = activeModel?.nano ? presetSize : size;
-  const imageFile = original?.file;
-  const imageUrl = original?.url;
-  const editing = original !== null;
+  const sizeProfile = isGemini ? "nano" : (activeModel?.sizeProfile ?? null);
+  const showPresets = sizeProfile !== null;
+  const activePresets = sizeProfile ? imageSizePresets(sizeProfile) : null;
+  const aspectRatioOptions = activePresets
+    ? (isGemini && !activePresets.aspectRatios.includes("21:9") ? [...activePresets.aspectRatios, "21:9"] : activePresets.aspectRatios)
+    : [];
+  const resolutionOptions = activePresets?.resolutions ?? [];
+  const effectiveRatio = aspectRatio || (!isGemini && imageSize ? "1:1" : "");
+  const effectiveResolution = imageSize || (!isGemini && aspectRatio ? "1K" : "");
+  const presetSize = sizeProfile ? imagePreset(sizeProfile, effectiveRatio, effectiveResolution)?.size : undefined;
+  const editing = originals.length > 0;
+  const canAddMore = originals.length < MAX_UPLOAD_IMAGES;
+  const selectedResultIndexes = useMemo(
+    () => new Set(originals.map((item) => item.resultIndex).filter((i): i is number => i !== null)),
+    [originals],
+  );
   useEffect(() => {
-    if (imageUrl) return () => URL.revokeObjectURL(imageUrl);
-  }, [imageUrl]);
+    originalsRef.current = originals;
+  }, [originals]);
+  useEffect(() => () => {
+    for (const item of originalsRef.current) URL.revokeObjectURL(item.url);
+  }, []);
   const currentKey = keys.find((k) => k.id === keyId);
   const busy = pending || loadingResult !== null;
   const hasOutput = pending || Boolean(results.length || assistantText || sources.length);
-  const needsResolution = !isGemini && showPresets && !!aspectRatio && !imageSize;
-  const needsRatio = !isGemini && showPresets && !!imageSize && !aspectRatio;
 
-  function chooseImage(file?: File) {
-    if (!file || busy) return;
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      setError("请使用 PNG、JPG 或 WebP 图片。");
-      return;
-    }
-    attachImage(file, null);
+  function makeUpload(file: File, resultIndex: number | null): UploadedImage {
+    return { id: `upload-${++nextUploadId.current}`, file, url: URL.createObjectURL(file), resultIndex };
+  }
+
+  function addImages(fileList?: FileList | File[] | null) {
+    if (!fileList || busy) return;
+    const incoming = Array.from(fileList);
+    if (!incoming.length) return;
+    const { accepted, error: nextError } = selectUploadFiles(incoming, originals.length);
+    setError(nextError);
+    if (!accepted.length) return;
+    setOriginals((prev) => [...prev, ...accepted.map((file) => makeUpload(file, null))]);
     promptInput.current?.focus();
   }
 
-  function attachImage(file: File, resultIndex: number | null) {
+  function removeImage(id: string) {
+    if (busy) return;
+    const index = originals.findIndex((item) => item.id === id);
+    if (index < 0) return;
+    URL.revokeObjectURL(originals[index].url);
+    if (index === 0 || originals.length === 1) setMaskFile(null);
+    setOriginals((prev) => prev.filter((item) => item.id !== id));
     setError("");
-    setMaskFile(null);
-    setOriginal({ file, url: URL.createObjectURL(file) });
-    setSelectedResult(resultIndex);
   }
 
   async function continueEditing(src: string, index: number) {
-    if (busy) return;
+    if (busy || selectedResultIndexes.has(index)) return;
     setLoadingResult(index);
     setError("");
     try {
       const file = await resultFile(src, index);
-      attachImage(file, index);
-      setPrompt("");
-      setCount(1);
-      setSettingsOpen(false);
+      const item = makeUpload(file, index);
+      const keepingCurrentResults = originals.some((o) => o.resultIndex !== null);
+      if (keepingCurrentResults) {
+        if (originals.length >= MAX_UPLOAD_IMAGES) {
+          URL.revokeObjectURL(item.url);
+          setError(`最多同时上传 ${MAX_UPLOAD_IMAGES} 张图片。`);
+          return;
+        }
+        setOriginals((prev) => [...prev, item]);
+      } else {
+        for (const prev of originals) URL.revokeObjectURL(prev.url);
+        setMaskFile(null);
+        setOriginals([item]);
+        setPrompt("");
+        setCount(1);
+        setSettingsOpen(false);
+      }
     } catch {
       setError("无法读取这张图片，链接可能已过期或限制访问。请下载后重新上传 PNG、JPG 或 WebP 图片。");
     } finally {
@@ -154,9 +187,9 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
     }
   }
 
-  function clearImage() {
-    setOriginal(null);
-    setSelectedResult(null);
+  function clearImages() {
+    for (const item of originals) URL.revokeObjectURL(item.url);
+    setOriginals([]);
     setMaskFile(null);
     setError("");
   }
@@ -180,9 +213,9 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
       if (isGemini) {
         endpoint += `&protocol=gemini&model=${encodeURIComponent(model)}`;
         const parts: Record<string, unknown>[] = [{ text: prompt }];
-        if (imageFile) {
-          const data = await fileToBase64(imageFile);
-          parts.push({ inlineData: { mimeType: imageFile.type || "image/png", data } });
+        for (const item of originals) {
+          const data = await fileToBase64(item.file);
+          parts.push({ inlineData: { mimeType: item.file.type || "image/png", data } });
         }
         const imageConfig: Record<string, unknown> = {};
         if (aspectRatio) imageConfig.aspectRatio = aspectRatio;
@@ -197,21 +230,29 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
         };
         if (useWebSearch) body.tools = [{ googleSearch: {} }];
         init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
-      } else if (imageFile) {
+      } else if (editing) {
         // 附了原图就是编辑：multipart 由浏览器补齐 boundary
-        const form = new FormData();
-        form.set("model", model);
-        form.set("prompt", prompt);
-        form.set("n", String(count));
-        if (nativeSize && nativeSize !== "auto") form.set("size", nativeSize);
-        if (quality) form.set("quality", quality);
-        if (format) form.set("response_format", format);
-        form.set("image", imageFile);
-        if (maskFile) form.set("mask", maskFile);
+        const form = buildImageEditFormData({
+          model,
+          prompt,
+          count,
+          size: showPresets ? undefined : size,
+          aspectRatio: showPresets ? aspectRatio || undefined : undefined,
+          resolution: showPresets ? imageSize || undefined : undefined,
+          quality,
+          format,
+          files: originals.map((item) => item.file),
+          mask: maskFile,
+        });
         init = { method: "POST", body: form };
       } else {
         const body: Record<string, unknown> = { model, prompt, n: count };
-        if (nativeSize && nativeSize !== "auto") body.size = nativeSize;
+        if (showPresets) {
+          if (aspectRatio) body.aspect_ratio = aspectRatio;
+          if (imageSize) body.resolution = imageSize;
+        } else if (size && size !== "auto") {
+          body.size = size;
+        }
         if (quality) body.quality = quality;
         if (format) body.response_format = format;
         init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
@@ -261,11 +302,11 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
       setSources(foundSources);
       if (!images.length && results.length) return;
       setResults(images);
-      setSelectedResult(null);
+      setOriginals((prev) => prev.map((item) => (item.resultIndex === null ? item : { ...item, resultIndex: null })));
       setMeta({
         provider: decodeProvider(res.headers.get("x-gateway-provider")),
         elapsed: Math.round(performance.now() - started),
-        operation: imageFile ? "edits" : "generations",
+        operation: editing ? "edits" : "generations",
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "请求失败，请稍后重试");
@@ -273,6 +314,18 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
       setPending(false);
     }
   }
+
+  const firstSelectedResult = selectedResultIndexes.size === 1 ? [...selectedResultIndexes][0] : null;
+  const promptPlaceholder =
+    firstSelectedResult !== null && originals.length === 1
+      ? `想对作品 ${firstSelectedResult + 1} 做哪些修改？`
+      : selectedResultIndexes.size > 1
+        ? `想怎么结合或修改已选的 ${originals.length} 张图片？可用“图1”“图2”指代…`
+        : originals.length > 1
+          ? `描述想如何结合或修改这 ${originals.length} 张图，可用“图1”“图2”指代…`
+          : editing
+            ? "描述想修改的地方，比如把背景换成日落时的海边…"
+            : "描述你想象中的画面，或添加一张或多张图片进行编辑…";
 
   return (
     <div className={styles.studio}>
@@ -292,10 +345,23 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
       </header>
 
       <div className={styles.workspace}>
-        {!hasOutput && (original ? (
+        {!hasOutput && (editing ? (
           <div className={`${styles.intro} ${styles.editIntro}`}>
-            <ZoomImage src={original.url} alt={original.file.name} label="放大原图" />
-            <h2 className={styles.enter}>想怎么<span>修改这张图？</span></h2>
+            {originals.length === 1 ? (
+              <ZoomImage src={originals[0].url} alt={originals[0].file.name} label="放大原图" />
+            ) : (
+              <div className={styles.editPreviewGrid}>
+                {originals.map((item, i) => (
+                  <div key={item.id} className={styles.editPreviewItem}>
+                    <ZoomImage src={item.url} alt={item.file.name} label={`放大第 ${i + 1} 张原图`} />
+                    <span className={styles.indexBadge} aria-hidden="true">{i + 1}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <h2 className={styles.enter}>
+              {originals.length > 1 ? <>想怎么<span>结合或修改这 {originals.length} 张图？</span></> : <>想怎么<span>修改这张图？</span></>}
+            </h2>
           </div>
         ) : <StudioIntro />)}
         <form
@@ -312,33 +378,66 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
             if (!e.dataTransfer.files.length) return;
             e.preventDefault();
             setDragging(false);
-            chooseImage(e.dataTransfer.files[0]);
+            addImages(e.dataTransfer.files);
           }}
           onPaste={(e) => {
-            const file = e.clipboardData.files[0];
-            if (!file) return;
+            const files = Array.from(e.clipboardData.files);
+            if (!files.length) return;
             e.preventDefault();
-            chooseImage(file);
+            addImages(files);
           }}
         >
           <fieldset disabled={busy}>
-            <div className={styles.prompt}>
-              <input
-                ref={imageInput} id="ip-image" type="file" accept="image/png,image/jpeg,image/webp" hidden
-                onChange={(e) => { chooseImage(e.target.files?.[0]); e.target.value = ""; }}
-              />
-              <div className="relative shrink-0">
-                <button
-                  type="button" className={styles.upload} onClick={() => imageInput.current?.click()}
-                  aria-label={editing ? "更换原图" : "添加图片"} title="点击上传、拖入或粘贴图片（JPG、PNG、WebP）"
-                >
-                  {original && hasOutput ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={original.url} alt={original.file.name} />
-                  ) : <><ImagePlus size={21} />{editing ? "更换图片" : "添加图片"}</>}
-                </button>
-                {editing && <button type="button" className={styles.remove} onClick={clearImage} aria-label="移除原图"><X size={13} /></button>}
+            <input
+              ref={imageInput} id="ip-image" type="file" multiple accept="image/png,image/jpeg,image/webp" hidden
+              onChange={(e) => { addImages(e.target.files); e.target.value = ""; }}
+            />
+            {editing && (
+              <div className={styles.attachments} role="list" aria-label="已上传的参考图片">
+                {originals.map((item, i) => (
+                  <div key={item.id} role="listitem" className={styles.thumb}>
+                    <ThumbPreview src={item.url} alt={item.file.name} index={i} showIndex={originals.length > 1} />
+                    <button
+                      type="button"
+                      className={styles.remove}
+                      onClick={() => removeImage(item.id)}
+                      aria-label={`移除第 ${i + 1} 张图片`}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+                {canAddMore && (
+                  <button
+                    type="button"
+                    className={styles.uploadCompact}
+                    onClick={() => imageInput.current?.click()}
+                    aria-label="继续添加图片"
+                    title="点击选择、拖入或粘贴多张图片（JPG、PNG、WebP）"
+                  >
+                    <ImagePlus size={19} />
+                    <span>添加图片</span>
+                  </button>
+                )}
+                <div className={styles.attachMeta}>
+                  <span>已选 {originals.length}/{MAX_UPLOAD_IMAGES} 张</span>
+                  {originals.length > 1 && (
+                    <button type="button" className={styles.clearAll} onClick={clearImages}>清空</button>
+                  )}
+                </div>
               </div>
+            )}
+            <div className={styles.prompt}>
+              {!editing && (
+                <div className="relative shrink-0">
+                  <button
+                    type="button" className={styles.upload} onClick={() => imageInput.current?.click()}
+                    aria-label="添加图片" title="点击上传、拖入或粘贴图片，支持多选（JPG、PNG、WebP）"
+                  >
+                    <ImagePlus size={21} />添加图片
+                  </button>
+                </div>
+              )}
               <textarea
                 id="ip-prompt" ref={promptInput} aria-label={editing ? "修改要求" : "画面描述"}
                 rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)}
@@ -348,7 +447,7 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
                     e.currentTarget.form?.requestSubmit();
                   }
                 }}
-                placeholder={selectedResult !== null ? `想对作品 ${selectedResult + 1} 做哪些修改？` : editing ? "描述想修改的地方，比如把背景换成日落时的海边…" : "描述你想象中的画面，或添加图片进行编辑…"}
+                placeholder={promptPlaceholder}
               />
             </div>
             {editing && !isGemini && (
@@ -366,7 +465,7 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
                   <Scan size={15} className="shrink-0" /><span className="truncate">{maskFile?.name ?? "添加蒙版"}</span>
                 </button>
                 {maskFile && <button type="button" aria-label="移除蒙版" onClick={() => setMaskFile(null)}><X size={14} /></button>}
-                <span>仅重绘 PNG 蒙版的透明区域</span>
+                <span>{originals.length > 1 ? "仅重绘第 1 张图中 PNG 蒙版的透明区域" : "仅重绘 PNG 蒙版的透明区域"}</span>
               </div>
             )}
 
@@ -376,9 +475,18 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
                   <label className={`${styles.chip} ${styles.model}`} title={model}>
                     <Layers size={16} className="text-violet-500" /><span className="truncate">{model}</span><ChevronDown size={13} />
                     <select id="ip-model" aria-label="图片模型" value={model} onChange={(e) => {
-                      setModel(e.target.value);
-                      if (aspectRatio === "21:9" && models.find((m) => m.name === e.target.value)?.protocol !== "gemini_generate_content") {
-                        setAspectRatio("");
+                      const nextName = e.target.value;
+                      setModel(nextName);
+                      const nextModel = models.find((m) => m.name === nextName);
+                      const nextIsGemini = nextModel?.protocol === "gemini_generate_content";
+                      const nextProfile = nextIsGemini ? "nano" : (nextModel?.sizeProfile ?? null);
+                      if (nextProfile) {
+                        const nextSet = imageSizePresets(nextProfile);
+                        const nextRatios = nextIsGemini && !nextSet.aspectRatios.includes("21:9")
+                          ? [...nextSet.aspectRatios, "21:9"]
+                          : nextSet.aspectRatios;
+                        if (aspectRatio && !nextRatios.includes(aspectRatio)) setAspectRatio("");
+                        if (imageSize && !nextSet.resolutions.includes(imageSize)) setImageSize("");
                       }
                     }}>
                       {models.map((m) => <option key={m.name} value={m.name}>{m.name}{m.protocol === "gemini_generate_content" ? "（Gemini）" : ""}</option>)}
@@ -387,10 +495,9 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
                   <label className={styles.chip}>
                     <Frame size={15} />{showPresets ? aspectRatio || "自动比例" : size === "auto" ? "自动尺寸" : size.replace("x", "×")}<ChevronDown size={13} />
                     {showPresets ? (
-                      <select id="ip-aspect" aria-label="宽高比" value={aspectRatio} required={needsRatio} onChange={(e) => setAspectRatio(e.target.value)}>
+                      <select id="ip-aspect" aria-label="宽高比" value={aspectRatio} onChange={(e) => setAspectRatio(e.target.value)}>
                         <option value="">自动比例</option>
-                        {NANO_ASPECT_RATIOS.map((r) => <option key={r}>{r}</option>)}
-                        {isGemini && <option>21:9</option>}
+                        {aspectRatioOptions.map((r) => <option key={r}>{r}</option>)}
                       </select>
                     ) : (
                       <select id="ip-size" aria-label="尺寸" value={size} onChange={(e) => setSize(e.target.value)}>
@@ -401,9 +508,9 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
                   {showPresets && (
                     <label className={styles.chip}>
                       {imageSize || "分辨率"}<ChevronDown size={13} />
-                      <select id="ip-img-size" aria-label="分辨率" value={imageSize} required={needsResolution} onChange={(e) => setImageSize(e.target.value)}>
+                      <select id="ip-img-size" aria-label="分辨率" value={imageSize} onChange={(e) => setImageSize(e.target.value)}>
                         <option value="">自动分辨率</option>
-                        {NANO_RESOLUTIONS.map((r) => <option key={r}>{r}</option>)}
+                        {resolutionOptions.map((r) => <option key={r}>{r}</option>)}
                       </select>
                     </label>
                   )}
@@ -417,17 +524,22 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
                 {pending ? (editing ? "编辑中" : "生成中") : editing ? "编辑图片" : "生成图片"}
               </button>
             </div>
-            {(needsRatio || needsResolution) && <p className="mt-3 text-xs text-violet-700">请同时选择画面比例和分辨率，或将两项都设为自动。</p>}
             <div id="ip-settings" hidden={!settingsOpen} className={styles.settings}>
-              {showPresets && (
+              {showPresets && activePresets && sizeProfile && (
                 <label>像素尺寸
                   <select id="ip-pixels" value={presetSize ?? ""} onChange={(e) => {
-                    const selected = nanoPresetForSize(e.target.value);
+                    const selected = imagePresetForSize(sizeProfile, e.target.value);
                     setAspectRatio(selected?.aspectRatio ?? "");
                     setImageSize(selected?.resolution ?? "");
                   }}>
                     <option value="">{aspectRatio || imageSize ? "按比例与分辨率决定" : "自动"}</option>
-                    {pixelOptions}
+                    {activePresets.resolutions.map((tier) => (
+                      <optgroup key={tier} label={tier}>
+                        {activePresets.presets.filter((p) => p.resolution === tier).map((p) => (
+                          <option key={p.size} value={p.size}>{p.size}（{p.aspectRatio}）</option>
+                        ))}
+                      </optgroup>
+                    ))}
                   </select>
                 </label>
               )}
@@ -457,7 +569,7 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
               )}
             </div>
           </fieldset>
-          {dragging && <div className={styles.drop}>松开即可添加图片</div>}
+          {dragging && <div className={styles.drop}>{editing ? "松开即可追加图片（支持多张）" : "松开即可添加图片（支持多张）"}</div>}
         </form>
 
         {(!currentKey || !activeModel) && (
@@ -487,7 +599,7 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
               <h2 className="font-semibold">{meta?.operation === "edits" ? "编辑结果" : "创作结果"}</h2>
               {meta && <span className="text-xs text-zinc-500">{meta.provider && `${meta.provider} · `}{(meta.elapsed / 1000).toFixed(1)} 秒</span>}
               <button type="button" disabled={busy} className="ml-auto text-sm text-violet-700" onClick={() => {
-                setResults([]); setAssistantText(""); setSources([]); setMeta(null); setPrompt(""); clearImage();
+                setResults([]); setAssistantText(""); setSources([]); setMeta(null); setPrompt(""); clearImages();
               }}>重新创作</button>
             </div>
             {assistantText && <p className="mb-4 text-sm leading-relaxed whitespace-pre-wrap text-zinc-700">{assistantText}</p>}
@@ -508,7 +620,7 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
                     image={image}
                     src={src}
                     index={i}
-                    selected={selectedResult === i}
+                    selected={selectedResultIndexes.has(i)}
                     loading={loadingResult === i}
                     disabled={busy}
                     onEdit={() => continueEditing(src, i)}
@@ -520,6 +632,24 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
         )}
       </div>
     </div>
+  );
+}
+
+function ThumbPreview({ src, alt, index, showIndex }: { src: string; alt: string; index: number; showIndex: boolean }) {
+  const preview = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button type="button" className={styles.thumbButton} onClick={() => preview.current?.showModal()} aria-label={`放大预览第 ${index + 1} 张图片`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={alt} />
+        {showIndex && <span className={styles.indexBadge} aria-hidden="true">{index + 1}</span>}
+      </button>
+      <dialog ref={preview} aria-label="大图预览" onClick={() => preview.current?.close()}>
+        <button type="button" aria-label="关闭预览" className="absolute top-3 right-3 rounded-full bg-black/60 p-2 text-white"><X size={20} /></button>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={alt} className="max-h-[92dvh] max-w-[94vw] cursor-zoom-out object-contain" />
+      </dialog>
+    </>
   );
 }
 

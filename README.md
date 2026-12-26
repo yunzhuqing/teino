@@ -117,10 +117,28 @@ npm run deploy:cf
 
 通过图片接口调用 Gemini 生图模型时，在供应商勾选 **Gemini generateContent**，并将模型的上游协议设为 `gemini_generate_content`。Base URL 填到版本前缀（如 `/v1beta`），上游模型名填供应商实际接受的模型 ID，客户端 `model` 填网关的对外模型名。生成使用 `prompt`，编辑可上传 `image` 或 `image[]`，也可在 JSON 中用 `images[].image_url` 传入图片 data URL。
 
-Nano 图片生成与编辑支持两种等价写法：`"size": "1817x2272"` 或 `"aspect_ratio": "4:5", "resolution": "2K"`。图片工作台可联动选择 13 种宽高比和 `1K`、`2K`、`4K`、`8K` 四档分辨率，具体支持范围以上游模型为准。混用时，非 `auto` 的 `aspect_ratio` 和 `resolution` 分别覆盖 `size` 对应的值。
+Nano 与 GPT Image 图片生成和编辑均支持两种等价写法：显式传 `size`（`WxH`），或传 `aspect_ratio` / `resolution`（如 `"aspect_ratio": "16:9", "resolution": "2K"`）。单传 `aspect_ratio` 时默认 `1K`，单传 `resolution` 时默认 `1:1`；与 `size` 混用时，非 `auto` 的 `aspect_ratio` 和 `resolution` 分别覆盖 `size` 推算出的对应值。
 
-- Gemini 上游优先使用 [Nano 尺寸表](src/lib/image-sizes.ts)，表外尺寸按宽高约分和像素面积估算档位。
-- 原生 Images 上游仅对 Nano 模型（按对外模型名或上游模型名识别）将匹配的组合转换为 `size`。其他模型和未匹配的组合按原请求透传。
+- **Gemini 上游**：优先使用 [Nano 尺寸表](src/lib/image-sizes.ts)，表外尺寸按宽高约分和像素面积估算档位，并转为 `imageConfig`。
+- **原生 Nano 上游**：按对外模型名或上游模型名识别，将匹配的组合转换为 Nano `size`（`WxH`），并剥离 `aspect_ratio` / `resolution`。
+- **原生 GPT Image 上游**（OpenAI / OpenRouter 等）：将 `aspect_ratio` + `resolution` 映射为符合 OpenAI 约束的 `size`（`WxH`）并剥离原字段（`auto` 同样剥离）。
+  - **GPT Image 2 / 2.5 / 2.6**（Sunburst / Flare；宽高均为 16 的倍数、单边 ≤ 3840、总像素 655,360–8,294,400、比例 1:3–3:1；表外合法比例也会自动计算，超出范围或 `8K` 返回 400）：
+
+| `aspect_ratio` | `1K` | `2K` | `4K` |
+| --- | --- | --- | --- |
+| `1:1` | `1024x1024` | `2048x2048` | `2880x2880` |
+| `2:3` | `1024x1536` | `1664x2496` | `2304x3456` |
+| `3:2` | `1536x1024` | `2496x1664` | `3456x2304` |
+| `3:4` | `864x1152` | `1776x2368` | `2448x3264` |
+| `4:3` | `1152x864` | `2368x1776` | `3264x2448` |
+| `4:5` | `896x1120` | `1792x2240` | `2560x3200` |
+| `5:4` | `1120x896` | `2240x1792` | `3200x2560` |
+| `9:16` | `864x1536` | `1440x2560` | `2160x3840` |
+| `16:9` | `1536x864` | `2560x1440` | `3840x2160` |
+| `21:9` | `1568x672` | `3136x1344` | `3808x1632` |
+
+  - **GPT Image 1 / 1.5 / 1-mini**：仅支持 `1K` 下的 `1:1`（`1024x1024`）、`2:3`（`1024x1536`）、`3:2`（`1536x1024`），超出范围返回 400。
+- 其他模型及未指定 `aspect_ratio` / `resolution` 的自定义 `size` 按原请求透传。
 
 同步请求可设置 `response_format: "url"`。上游已提供 HTTP(S) 链接时直接在 `data[].url` 返回。上游返回 Base64 时，网关将图片写入私有 R2 桶，通过 `data[].url` 返回临时链接。持有临时链接即可访问，上传满 24 小时后网关停止提供图片，R2 的一天生命周期规则负责删除文件。Gemini 请求省略 `response_format` 或指定 `b64_json` 时返回 `data[].b64_json`。
 

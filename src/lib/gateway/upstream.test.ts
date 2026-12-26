@@ -23,6 +23,15 @@ test("resolveImageOperation 按请求形态判定合并入口的操作", () => {
   const empty = new FormData();
   empty.set("image", "");
   assert.equal(resolveImageOperation(true, empty), null);
+  // 空文件视作没传
+  const emptyBlob = new FormData();
+  emptyBlob.append("image[]", new Blob([], { type: "image/png" }), "empty.png");
+  assert.equal(resolveImageOperation(true, emptyBlob), null);
+  // 多图使用 image[]：编辑
+  const multi = new FormData();
+  multi.append("image[]", new Blob(["a"], { type: "image/png" }), "a.png");
+  multi.append("image[]", new Blob(["b"], { type: "image/jpeg" }), "b.jpg");
+  assert.equal(resolveImageOperation(true, multi), "edits");
 });
 
 test("buildUpstreamHeaders 在 multipart 请求中不手写 content-type，交给 fetch 生成 boundary", () => {
