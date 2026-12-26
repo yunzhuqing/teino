@@ -1,29 +1,42 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  deleteUserImage,
+  listUserImages,
   materializeImageUrls,
+  parseUserImageKey,
   saveGeminiImages,
   saveInlineImage,
   saveOpenAIImages,
   serveImageResult,
+  serveUserImage,
   type ImageResultsBucket,
 } from "./image-storage";
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZhQAAAAASUVORK5CYII=";
 const GATEWAY = "https://gateway.test/v1/images/generations";
+const USER_A = "11111111-1111-4111-8111-111111111111";
+const USER_B = "22222222-2222-4222-8222-222222222222";
 
 function fixtureBucket() {
-  const objects = new Map<string, { bytes: Uint8Array; contentType: string; uploaded: Date }>();
+  const objects = new Map<string, {
+    bytes: Uint8Array;
+    contentType: string;
+    customMetadata?: Record<string, string>;
+    uploaded: Date;
+  }>();
   const bucket: ImageResultsBucket = {
-    async put(key, bytes, { httpMetadata: { contentType } }) {
-      objects.set(key, { bytes, contentType, uploaded: new Date() });
+    async put(key, bytes, { httpMetadata: { contentType }, customMetadata }) {
+      objects.set(key, { bytes, contentType, customMetadata, uploaded: new Date() });
     },
     async get(key) {
       const value = objects.get(key);
       if (!value) return null;
       return {
         uploaded: value.uploaded,
+        size: value.bytes.byteLength,
         httpMetadata: { contentType: value.contentType },
+        customMetadata: value.customMetadata,
         body: new ReadableStream({ start(controller) {
           controller.enqueue(value.bytes);
           controller.close();
@@ -32,6 +45,22 @@ function fixtureBucket() {
     },
     async delete(keys) {
       for (const key of keys) objects.delete(key);
+    },
+    async list(options) {
+      const prefix = options?.prefix ?? "";
+      const limit = options?.limit ?? 100;
+      const matched = [...objects.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(0, limit)
+        .map(([key, value]) => ({
+          key,
+          size: value.bytes.byteLength,
+          uploaded: value.uploaded,
+          httpMetadata: { contentType: value.contentType },
+          customMetadata: value.customMetadata,
+        }));
+      return { objects: matched, truncated: false };
     },
   };
   return { objects, getBucket: () => bucket };
@@ -127,18 +156,62 @@ test("saveGeminiImages 与 saveInlineImage 只保存成品图到 images/，跳�
         ],
       },
     }],
-  }, getBucket);
+  }, { getBucket, userId: USER_A, model: "nano-banana-3", operation: "generations" });
 
   assert.equal(saved.length, 2);
   for (const key of saved) {
-    assert.match(key, /^images\//);
+    assert.ok(parseUserImageKey(key, USER_A));
     assert.equal(objects.get(key)?.contentType, "image/png");
+    assert.equal(objects.get(key)?.customMetadata?.model, "nano-banana-3");
   }
 
-  const singleKey = await saveInlineImage(PNG, getBucket);
-  assert.ok(singleKey && singleKey.startsWith("images/"));
+  const singleKey = await saveInlineImage(PNG, { getBucket, userId: USER_B, model: "gemini-image", operation: "edits" });
+  assert.ok(singleKey && parseUserImageKey(singleKey, USER_B));
   assert.equal(objects.size, 3);
 
-  assert.deepEqual(await saveGeminiImages({ candidates: [] }, getBucket), []);
-  assert.equal(await saveInlineImage(PNG, () => undefined), null);
+  assert.deepEqual(await saveGeminiImages({ candidates: [] }, { getBucket }), []);
+  assert.equal(await saveInlineImage(PNG, { getBucket: () => undefined }), null);
+});
+
+test("用户图片文件夹按 userId 严格隔离：列出、读取、下载与删除权限校验", async () => {
+  const { objects, getBucket } = fixtureBucket();
+  const [keyA] = await saveOpenAIImages(
+    { data: [{ b64_json: PNG }] },
+    GATEWAY,
+    { getBucket, userId: USER_A, model: "gpt-image-2.6-sunburst", operation: "edits" },
+  );
+  const [keyB] = await saveOpenAIImages(
+    { data: [{ b64_json: PNG }] },
+    GATEWAY,
+    { getBucket, userId: USER_B, model: "nano-banana", operation: "generations" },
+  );
+
+  // 普通用户 A 只能看到自己的图片
+  const listA = await listUserImages({ userId: USER_A, getBucket });
+  assert.equal(listA.storageAvailable, true);
+  assert.equal(listA.items.length, 1);
+  assert.equal(listA.items[0].key, keyA);
+  assert.equal(listA.items[0].model, "gpt-image-2.6-sunburst");
+  assert.equal(listA.items[0].operation, "edits");
+
+  // 管理员不传 userId 可看到全部用户图片
+  const listAll = await listUserImages({ getBucket });
+  assert.equal(listAll.items.length, 2);
+
+  // 用户 A 不能读取或删除用户 B 的图片
+  assert.equal((await serveUserImage(keyB, USER_A, { getBucket })).status, 404);
+  assert.equal(await deleteUserImage(keyB, USER_A, getBucket), false);
+  assert.equal(objects.has(keyB), true);
+
+  // 用户 A 可以读取、下载并删除自己的图片
+  const dl = await serveUserImage(keyA, USER_A, { download: true, getBucket });
+  assert.equal(dl.status, 200);
+  assert.equal(dl.headers.get("content-type"), "image/png");
+  assert.match(dl.headers.get("content-disposition") ?? "", /^attachment; filename="teino-.*\.png"$/);
+  assert.equal(await deleteUserImage(keyA, USER_A, getBucket), true);
+  assert.equal(objects.has(keyA), false);
+
+  // 管理员可以删除任意用户的图片
+  assert.equal(await deleteUserImage(keyB, undefined, getBucket), true);
+  assert.equal(objects.size, 0);
 });

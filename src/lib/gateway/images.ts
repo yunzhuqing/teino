@@ -377,11 +377,11 @@ export async function handleImageRequest(
 
     chargedTarget = target;
     const billedImages = actualImages || requestedImages;
-    const finalPayload = result ?? parsed;
+    const archivePayload = converted ?? parsed;
     after(async () => {
       await Promise.allSettled([
         finish(status, usage, billedImages),
-        saveOpenAIImages(finalPayload, req.url),
+        saveOpenAIImages(archivePayload, req.url, { userId: caller.userId, model, operation }),
       ]);
     });
     return new Response(result ? JSON.stringify(result) : text, { status, headers });

@@ -300,11 +300,20 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
     // 已确定由这个上游服务本次请求，结算按它的价格
     chargedTarget = target;
 
+    const imageArchiveCtx = () => {
+      const hasRef = extractGatewayFacts({ apiType, body, priorityTier, period: "default", contextTokens: 0 }).hasReferenceImage;
+      return { userId: caller.userId, model, operation: (hasRef ? "edits" : "generations") as "edits" | "generations" };
+    };
+
     if (!converting) {
       if (isSse && res.body) {
         const saves: Promise<string | null>[] = [];
+        let ctxCache: ReturnType<typeof imageArchiveCtx> | undefined;
         const { stream, done } = tapSseUsage(res.body, res.ok ? {
-          onImage: (image) => { saves.push(saveInlineImage(image.data)); },
+          onImage: (image) => {
+            ctxCache ??= imageArchiveCtx();
+            saves.push(saveInlineImage(image.data, ctxCache));
+          },
         } : {});
         after(async () => {
           const finalUsage = await done;
@@ -325,7 +334,7 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
       after(async () => {
         await Promise.allSettled([
           finish(status, usage),
-          ...(res.ok ? [saveGeminiImages(parsed)] : []),
+          ...(res.ok ? [saveGeminiImages(parsed, imageArchiveCtx())] : []),
         ]);
       });
       return new Response(text, { status, headers });
@@ -362,7 +371,7 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
       const converted = convertResponse(upstream, apiType, parsed, ctx);
       headers.set("content-type", "application/json");
       after(async () => {
-        await Promise.allSettled([finish(status, usage), saveGeminiImages(parsed)]);
+        await Promise.allSettled([finish(status, usage), saveGeminiImages(parsed, imageArchiveCtx())]);
       });
       return new Response(JSON.stringify(converted), { status, headers });
     } catch (err) {
