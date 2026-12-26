@@ -50,6 +50,7 @@ const NAVS: Record<"admin" | "console", { home: string; subtitle: string; groups
     home: "/",
     subtitle: "管理后台",
     groups: [
+      ...mediaGroups(""),
       {
         title: "AI 网关",
         items: [
@@ -63,13 +64,13 @@ const NAVS: Record<"admin" | "console", { home: string; subtitle: string; groups
           { href: "/docs", label: "接入文档", icon: BookOpen },
         ],
       },
-      ...mediaGroups(""),
     ],
   },
   console: {
     home: "/console",
     subtitle: "开发者控制台",
     groups: [
+      ...mediaGroups("/console"),
       {
         title: "AI 网关",
         items: [
@@ -80,7 +81,6 @@ const NAVS: Record<"admin" | "console", { home: string; subtitle: string; groups
           { href: "/console/docs", label: "接入文档", icon: BookOpen },
         ],
       },
-      ...mediaGroups("/console"),
     ],
   },
 };
