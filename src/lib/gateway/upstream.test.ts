@@ -243,7 +243,7 @@ test("Gemini：mergeUsage 解析 usageMetadata（含缓存与思考 token）及�
 test("Gemini：tapSseUsage 透传 SSE 并同时统计内嵌图片与 usageMetadata", async () => {
   const enc = new TextEncoder();
   const chunks = [
-    'data: {"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"abc"}}]}}]}\n\n',
+    'data: {"candidates":[{"content":{"parts":[{"thought":true,"inlineData":{"mimeType":"image/png","data":"draft"}},{"inlineData":{"mimeType":"image/png","data":"abc"}}]}}]}\n\n',
     'data: {"usageMetadata":{"promptTokenCount":50,"candidatesTokenCount":12}}\n\n',
   ];
   const src = new ReadableStream<Uint8Array>({
@@ -252,7 +252,9 @@ test("Gemini：tapSseUsage 透传 SSE 并同时统计内嵌图片与 usageMetada
       c.close();
     },
   });
-  const { stream, done } = tapSseUsage(src);
+  const captured: Array<{ mimeType: string; data: string }> = [];
+  const { stream, done } = tapSseUsage(src, { onImage: (image) => captured.push(image) });
   assert.equal(await new Response(stream).text(), chunks.join(""));
   assert.deepEqual(await done, { inputTokens: 50, outputTokens: 12, imageCount: 1 });
+  assert.deepEqual(captured, [{ mimeType: "image/png", data: "abc" }]);
 });

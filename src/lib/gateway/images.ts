@@ -12,7 +12,7 @@ import { convertErrorBody } from "./convert";
 import { buildGeminiImageRequest, buildOpenAIImageResponse } from "./gemini-images";
 import { callUpstream, errorResponse, extractKey, parseJsonObject, pickHeaders } from "./http";
 import { resolveImageDimensions } from "./image-dimensions";
-import { materializeImageUrls } from "./image-storage";
+import { materializeImageUrls, saveOpenAIImages } from "./image-storage";
 import { writeLog, type LogEntry } from "./logs";
 import { buildNativeImageRequest } from "./native-images";
 import { buildOpenRouterEdit, isOpenRouterEdit } from "./openrouter-images";
@@ -377,7 +377,13 @@ export async function handleImageRequest(
 
     chargedTarget = target;
     const billedImages = actualImages || requestedImages;
-    after(() => finish(status, usage, billedImages));
+    const finalPayload = result ?? parsed;
+    after(async () => {
+      await Promise.allSettled([
+        finish(status, usage, billedImages),
+        saveOpenAIImages(finalPayload, req.url),
+      ]);
+    });
     return new Response(result ? JSON.stringify(result) : text, { status, headers });
   }
 

@@ -1,11 +1,14 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { isObj } from "./ir";
 import { imageFromUrl } from "./protocol/shared";
+import { geminiResponseImages } from "./upstream";
 
 const IMAGE_TTL_MS = 24 * 60 * 60 * 1000;
 const IMAGE_PREFIX = "images/";
+const IMAGE_FILE_PATH = "/v1/images/files/";
 const IMAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const CACHE_CONTROL = "private, no-store";
+const EXTERNAL_FETCH_TIMEOUT_MS = 15_000;
 
 interface ImageResultObject {
   uploaded: Date;
@@ -54,6 +57,23 @@ function decodeImage(base64: string) {
   return { bytes, contentType };
 }
 
+function isAlreadyHostedUrl(url: string, requestUrl: string): boolean {
+  try {
+    const parsed = new URL(url);
+    const origin = new URL(requestUrl).origin;
+    return parsed.origin === origin && parsed.pathname.startsWith(IMAGE_FILE_PATH);
+  } catch {
+    return false;
+  }
+}
+
+async function putImageBytes(bucket: ImageResultsBucket, bytes: Buffer, contentType: string): Promise<string> {
+  const id = crypto.randomUUID();
+  const key = IMAGE_PREFIX + id;
+  await bucket.put(key, bytes, { httpMetadata: { contentType } });
+  return key;
+}
+
 /** 已有上游 HTTP(S) URL 直接沿用，仅将内联图片写入 R2。 */
 export async function materializeImageUrls(
   response: unknown,
@@ -88,7 +108,7 @@ export async function materializeImageUrls(
       const { bytes, contentType } = decodeImage(source);
       const id = crypto.randomUUID();
       const key = IMAGE_PREFIX + id;
-      const publicUrl = new URL(`/v1/images/files/${id}`, requestUrl).href;
+      const publicUrl = new URL(`${IMAGE_FILE_PATH}${id}`, requestUrl).href;
       written.push(key);
       await bucket.put(key, bytes, { httpMetadata: { contentType } });
       data.push({ ...fields, url: publicUrl });
@@ -100,6 +120,101 @@ export async function materializeImageUrls(
   }
 
   return changed ? { ...response, data } : null;
+}
+
+/** 将单张 Base64 / data URL 图片后台写入 R2 的 images/ 目录；无 R2 绑定或失败时静默跳过。 */
+export async function saveInlineImage(
+  source: string,
+  getBucket = imageBucket,
+): Promise<string | null> {
+  const bucket = getBucket();
+  if (!bucket) return null;
+  try {
+    const { bytes, contentType } = decodeImage(source);
+    return await putImageBytes(bucket, bytes, contentType);
+  } catch (err) {
+    console.error("[image-storage] 保存内联图片失败:", err);
+    return null;
+  }
+}
+
+/**
+ * 将成功生成的 OpenAI Images 响应中的所有图片后台写入 R2 的 images/ 目录。
+ * - 已由 materializeImageUrls 写入 R2 的同源 /v1/images/files/ 链接自动跳过，避免重复写入
+ * - 内联 b64_json / data URL 直接解码保存；外部上游 HTTP(S) 链接异步拉取并校验图片头后保存
+ */
+export async function saveOpenAIImages(
+  response: unknown,
+  requestUrl: string,
+  options: { getBucket?: () => ImageResultsBucket | undefined; fetchImpl?: typeof fetch } = {},
+): Promise<string[]> {
+  if (!isObj(response) || !Array.isArray(response.data) || response.data.length === 0) return [];
+  const getBucket = options.getBucket ?? imageBucket;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  let bucket: ImageResultsBucket | undefined;
+  const saved: string[] = [];
+
+  for (const item of response.data) {
+    if (!isObj(item)) continue;
+    const { url, b64_json } = item;
+
+    const inline = typeof b64_json === "string" && b64_json
+      ? b64_json
+      : typeof url === "string" && url.startsWith("data:") ? url : undefined;
+    if (inline) {
+      bucket ??= getBucket();
+      if (!bucket) return saved;
+      try {
+        const { bytes, contentType } = decodeImage(inline);
+        saved.push(await putImageBytes(bucket, bytes, contentType));
+      } catch (err) {
+        console.error("[image-storage] 保存生成图片失败:", err);
+      }
+      continue;
+    }
+
+    if (typeof url === "string" && /^https?:\/\//i.test(url) && URL.canParse(url)) {
+      if (isAlreadyHostedUrl(url, requestUrl)) continue;
+      bucket ??= getBucket();
+      if (!bucket) return saved;
+      try {
+        const res = await fetchImpl(url, {
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+          signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
+        });
+        if (!res.ok) continue;
+        const bytes = Buffer.from(await res.arrayBuffer());
+        const contentType = imageMimeType(bytes);
+        if (!contentType) continue;
+        saved.push(await putImageBytes(bucket, bytes, contentType));
+      } catch (err) {
+        console.error("[image-storage] 拉取并保存上游图片失败:", err);
+      }
+    }
+  }
+  return saved;
+}
+
+/** 将成功生成的 Gemini generateContent 响应中的成品图片后台写入 R2 的 images/ 目录。 */
+export async function saveGeminiImages(
+  response: unknown,
+  getBucket = imageBucket,
+): Promise<string[]> {
+  const images = [...geminiResponseImages(response)];
+  if (images.length === 0) return [];
+  const bucket = getBucket();
+  if (!bucket) return [];
+  const saved: string[] = [];
+  for (const image of images) {
+    try {
+      const { bytes, contentType } = decodeImage(image.data);
+      saved.push(await putImageBytes(bucket, bytes, contentType));
+    } catch (err) {
+      console.error("[image-storage] 保存 Gemini 图片失败:", err);
+    }
+  }
+  return saved;
 }
 
 export async function serveImageResult(id: string, getBucket = imageBucket): Promise<Response> {

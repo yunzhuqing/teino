@@ -301,10 +301,13 @@ export function countGeminiResponseImages(obj: unknown): number {
 }
 
 /**
- * 透传 SSE 流，同时旁路解析 usage。
+ * 透传 SSE 流，同时旁路解析 usage（以及可选的流式成品图片回调）。
  * 返回新的流以及在流结束（或中断）时 resolve 的 usage。
  */
-export function tapSseUsage(body: ReadableStream<Uint8Array>): {
+export function tapSseUsage(
+  body: ReadableStream<Uint8Array>,
+  options: { onImage?: (image: { mimeType: string; data: string }) => void } = {},
+): {
   stream: ReadableStream<Uint8Array>;
   done: Promise<Usage>;
 } {
@@ -318,7 +321,11 @@ export function tapSseUsage(body: ReadableStream<Uint8Array>): {
     if (!line.startsWith("data:")) return;
     if (!line.includes("usage") && !line.includes("inlineData") && !line.includes("inline_data") && !line.includes("groundingMetadata") && !line.includes("grounding_metadata")) return;
     try {
-      mergeUsage(usage, JSON.parse(line.slice(5).trim()));
+      const parsed = JSON.parse(line.slice(5).trim());
+      mergeUsage(usage, parsed);
+      if (options.onImage) {
+        for (const image of geminiResponseImages(parsed)) options.onImage(image);
+      }
     } catch {
       // 非 JSON 行忽略
     }

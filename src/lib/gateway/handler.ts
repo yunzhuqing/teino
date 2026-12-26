@@ -9,6 +9,7 @@ import type { UsageMetrics } from "../billing/rules";
 import { decrypt, encrypt, sha256 } from "../crypto";
 import { buildUpstreamRequest, convertErrorBody, convertResponse, convertStream, parseClientRequest } from "./convert";
 import { callUpstream, errorResponse, extractKey, parseJsonObject, pickHeaders } from "./http";
+import { saveGeminiImages, saveInlineImage } from "./image-storage";
 import type { IrRequest } from "./ir";
 import { requestUsesWebSearch, type DeepSeekReplay, type TextApiType } from "./protocol";
 import { writeLog, type LogEntry } from "./logs";
@@ -301,19 +302,32 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
 
     if (!converting) {
       if (isSse && res.body) {
-        const { stream, done } = tapSseUsage(res.body);
-        after(async () => finish(status, await done));
+        const saves: Promise<string | null>[] = [];
+        const { stream, done } = tapSseUsage(res.body, res.ok ? {
+          onImage: (image) => { saves.push(saveInlineImage(image.data)); },
+        } : {});
+        after(async () => {
+          const finalUsage = await done;
+          await Promise.allSettled([finish(status, finalUsage), ...saves]);
+        });
         return new Response(stream, { status, headers });
       }
       const text = await res.text();
       const usage: Usage = {};
+      let parsed: unknown;
       try {
-        mergeUsage(usage, JSON.parse(text));
+        parsed = JSON.parse(text);
+        mergeUsage(usage, parsed);
       } catch {
         // 非 JSON 响应
       }
       if (!res.ok) errors.push(`${target.provider.name}: HTTP ${status} ${text.slice(0, 300)}`);
-      after(() => finish(status, usage));
+      after(async () => {
+        await Promise.allSettled([
+          finish(status, usage),
+          ...(res.ok ? [saveGeminiImages(parsed)] : []),
+        ]);
+      });
       return new Response(text, { status, headers });
     }
 
@@ -347,7 +361,9 @@ export async function handleGatewayRequest(req: Request, apiType: TextApiType, o
       mergeUsage(usage, parsed);
       const converted = convertResponse(upstream, apiType, parsed, ctx);
       headers.set("content-type", "application/json");
-      after(() => finish(status, usage));
+      after(async () => {
+        await Promise.allSettled([finish(status, usage), saveGeminiImages(parsed)]);
+      });
       return new Response(JSON.stringify(converted), { status, headers });
     } catch (err) {
       errors.push(`${target.provider.name}: 响应转换失败：${errMsg(err)} ${text.slice(0, 300)}`);
