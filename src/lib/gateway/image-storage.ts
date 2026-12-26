@@ -62,6 +62,7 @@ export interface SaveImageContext {
 export interface SavedImageItem {
   key: string;
   userId: string;
+  name: string | null;
   contentType: string;
   size: number;
   createdAt: string;
@@ -334,6 +335,7 @@ export async function listUserImages(options: {
     items.push({
       key: obj.key,
       userId: parsed.userId,
+      name: meta.name || null,
       contentType,
       size: obj.size,
       createdAt: meta.createdAt || obj.uploaded.toISOString(),
@@ -352,6 +354,23 @@ export async function listUserImages(options: {
     nextCursor: listed.truncated && listed.cursor ? listed.cursor : null,
     storageAvailable: true,
   };
+}
+
+/** 清理图片名称中的控制字符与路径分隔符，限制最大长度。 */
+export function sanitizeImageName(raw: string): string {
+  return raw
+    .replace(/[\u0000-\u001f\u007f/\\"]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+}
+
+function buildDownloadDisposition(customName: string | undefined, fallbackStem: string, ext: string): string {
+  const cleaned = customName ? sanitizeImageName(customName).replace(/\.(?:png|jpe?g|webp|gif|avif)$/i, "").trim() : "";
+  const stem = cleaned || fallbackStem;
+  const fullName = `${stem}.${ext}`;
+  const asciiFallback = fullName.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_") || `${fallbackStem}.${ext}`;
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(fullName)}`;
 }
 
 /** 读取用户图片文件夹中的单张图片；普通用户调用时强制校验 key 归属。 */
@@ -374,14 +393,50 @@ export async function serveUserImage(
   }
 
   const ext = EXT_BY_MIME[contentType] ?? "png";
+  const fallbackStem = `teino-${parsed.id.slice(0, 8)}`;
   return new Response(object.body, {
     headers: {
       "content-type": contentType,
-      "cache-control": "private, max-age=3600",
+      "cache-control": options.download ? CACHE_CONTROL : "private, max-age=3600",
       "x-content-type-options": "nosniff",
-      ...(options.download ? { "content-disposition": `attachment; filename="teino-${parsed.id.slice(0, 8)}.${ext}"` } : {}),
+      ...(options.download
+        ? { "content-disposition": buildDownloadDisposition(object.customMetadata?.name, fallbackStem, ext) }
+        : {}),
     },
   });
+}
+
+/** 重命名用户图片文件夹中的单张图片（原地更新 R2 customMetadata.name，保留原始 key 与创建时间）。 */
+export async function renameUserImage(
+  key: string,
+  rawName: string,
+  scopedUserId?: string,
+  getBucket = imageBucket,
+): Promise<{ ok: true; name: string } | { ok: false; status: number; error: string }> {
+  const parsed = parseUserImageKey(key, scopedUserId);
+  if (!parsed) return { ok: false, status: 404, error: "图片不存在或无权修改" };
+  const name = sanitizeImageName(rawName);
+  if (!name) return { ok: false, status: 400, error: "图片名称不能为空" };
+  const bucket = getBucket();
+  if (!bucket) return { ok: false, status: 503, error: "未检测到 R2 图片存储绑定" };
+
+  const object = await bucket.get(key);
+  if (!object) return { ok: false, status: 404, error: "图片不存在或无权修改" };
+  const contentType = object.httpMetadata?.contentType;
+  if (!contentType || !FORMATS.has(contentType)) {
+    await object.body.cancel().catch(() => {});
+    return { ok: false, status: 404, error: "图片不存在或格式不支持" };
+  }
+
+  const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
+  const customMetadata: Record<string, string> = {
+    ...(object.customMetadata ?? {}),
+    createdAt: object.customMetadata?.createdAt || object.uploaded.toISOString(),
+    userId: parsed.userId,
+    name,
+  };
+  await bucket.put(key, bytes, { httpMetadata: { contentType }, customMetadata });
+  return { ok: true, name };
 }
 
 /** 删除用户图片文件夹中的单张图片；普通用户调用时强制校验 key 归属。 */

@@ -5,6 +5,8 @@ import {
   listUserImages,
   materializeImageUrls,
   parseUserImageKey,
+  renameUserImage,
+  sanitizeImageName,
   saveGeminiImages,
   saveInlineImage,
   saveOpenAIImages,
@@ -207,11 +209,47 @@ test("用户图片文件夹按 userId 严格隔离：列出、读取、下载与
   const dl = await serveUserImage(keyA, USER_A, { download: true, getBucket });
   assert.equal(dl.status, 200);
   assert.equal(dl.headers.get("content-type"), "image/png");
-  assert.match(dl.headers.get("content-disposition") ?? "", /^attachment; filename="teino-.*\.png"$/);
+  assert.match(dl.headers.get("content-disposition") ?? "", /^attachment; filename="teino-.*\.png"; filename\*=UTF-8''teino-.*\.png$/);
   assert.equal(await deleteUserImage(keyA, USER_A, getBucket), true);
   assert.equal(objects.has(keyA), false);
 
   // 管理员可以删除任意用户的图片
   assert.equal(await deleteUserImage(keyB, undefined, getBucket), true);
   assert.equal(objects.size, 0);
+});
+
+test("renameUserImage 支持原地重命名、保留元数据与创建时间、同步下载文件名并校验权限", async () => {
+  const { objects, getBucket } = fixtureBucket();
+  assert.equal(sanitizeImageName("  海边/日落\n海报.png  "), "海边 日落 海报.png");
+  assert.equal(sanitizeImageName("   ///   "), "");
+
+  const [keyA] = await saveOpenAIImages(
+    { data: [{ b64_json: PNG }] },
+    GATEWAY,
+    { getBucket, userId: USER_A, model: "gpt-image-2.6-sunburst", operation: "generations" },
+  );
+  const originalCreatedAt = objects.get(keyA)?.customMetadata?.createdAt;
+
+  // 空名称拒绝，跨用户拒绝
+  assert.deepEqual(await renameUserImage(keyA, "   ", USER_A, getBucket), { ok: false, status: 400, error: "图片名称不能为空" });
+  assert.deepEqual(await renameUserImage(keyA, "他人修改", USER_B, getBucket), { ok: false, status: 404, error: "图片不存在或无权修改" });
+
+  // 本人重命名成功，保留 model / operation / createdAt，列表与下载文件名同步生效
+  const renamed = await renameUserImage(keyA, "  雪山银河.png ", USER_A, getBucket);
+  assert.deepEqual(renamed, { ok: true, name: "雪山银河.png" });
+  const listA = await listUserImages({ userId: USER_A, getBucket });
+  assert.equal(listA.items[0].name, "雪山银河.png");
+  assert.equal(listA.items[0].model, "gpt-image-2.6-sunburst");
+  assert.equal(listA.items[0].operation, "generations");
+  assert.equal(listA.items[0].createdAt, originalCreatedAt);
+
+  const dl = await serveUserImage(keyA, USER_A, { download: true, getBucket });
+  assert.equal(dl.status, 200);
+  // 已有 .png 后缀时不重复拼接 .png.png
+  assert.ok((dl.headers.get("content-disposition") ?? "").includes(`filename*=UTF-8''${encodeURIComponent("雪山银河.png")}`));
+  assert.equal(Buffer.from(await dl.arrayBuffer()).toString("base64"), PNG);
+
+  // 管理员可重命名任意用户的图片
+  const adminRenamed = await renameUserImage(keyA, "官方封面", undefined, getBucket);
+  assert.deepEqual(adminRenamed, { ok: true, name: "官方封面" });
 });

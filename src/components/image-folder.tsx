@@ -1,15 +1,17 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Check,
   CheckSquare,
   Download,
   FolderOpen,
   ImagePlus,
   Loader2,
   Maximize2,
+  Pencil,
   RefreshCw,
   Trash2,
   WandSparkles,
@@ -56,6 +58,10 @@ function imageUrl(key: string, download = false): string {
   return `/api/images/folder?${params.toString()}`;
 }
 
+function displayTitle(item: SavedImageItem): string {
+  return item.name || item.model || "未命名图片";
+}
+
 export function ImageFolder({ initialItems, initialCursor, storageAvailable, isAdmin, users = [] }: ImageFolderProps) {
   const router = useRouter();
   const [items, setItems] = useState<SavedImageItem[]>(initialItems);
@@ -67,6 +73,9 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
+  const [renamingKey, setRenamingKey] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [savingRename, setSavingRename] = useState(false);
   const [error, setError] = useState("");
   const [previewItem, setPreviewItem] = useState<SavedImageItem | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -100,6 +109,52 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
     router.push(buildFolderEditHref(createHref, keys));
   }
 
+  function startRename(item: SavedImageItem) {
+    if (savingRename) return;
+    setError("");
+    setRenamingKey(item.key);
+    setRenameDraft(item.name ?? item.model ?? "");
+  }
+
+  function cancelRename() {
+    if (savingRename) return;
+    setRenamingKey(null);
+    setRenameDraft("");
+  }
+
+  async function submitRename(event: FormEvent<HTMLFormElement>, key: string) {
+    event.preventDefault();
+    if (savingRename) return;
+    const trimmed = renameDraft.trim();
+    if (!trimmed) {
+      setError("图片名称不能为空。");
+      return;
+    }
+    setSavingRename(true);
+    setError("");
+    try {
+      const res = await fetch("/api/images/folder", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key, name: trimmed }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        setError(data?.error?.message || `重命名失败（HTTP ${res.status}）`);
+        return;
+      }
+      const nextName = String(data.name);
+      setItems((prev) => prev.map((item) => (item.key === key ? { ...item, name: nextName } : item)));
+      setPreviewItem((prev) => (prev?.key === key ? { ...prev, name: nextName } : prev));
+      setRenamingKey(null);
+      setRenameDraft("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "重命名图片失败");
+    } finally {
+      setSavingRename(false);
+    }
+  }
+
   async function fetchFolder(opts: { cursor?: string; userId?: string; append?: boolean } = {}) {
     const { cursor, userId = selectedUserId, append = false } = opts;
     if (append) setLoadingMore(true);
@@ -118,7 +173,10 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
       setAvailable(Boolean(data.storageAvailable));
       setNextCursor(data.nextCursor ?? null);
       setItems((prev) => (append ? [...prev, ...(data.items ?? [])] : (data.items ?? [])));
-      if (!append) setSelectedKeys([]);
+      if (!append) {
+        setSelectedKeys([]);
+        setRenamingKey(null);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "加载图片文件夹失败");
     } finally {
@@ -140,6 +198,7 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
       }
       setItems((prev) => prev.filter((item) => item.key !== key));
       setSelectedKeys((prev) => prev.filter((k) => k !== key));
+      if (renamingKey === key) setRenamingKey(null);
       if (previewItem?.key === key) {
         dialogRef.current?.close();
         setPreviewItem(null);
@@ -160,7 +219,7 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
     <>
       <PageHeader
         title="图片文件夹"
-        description={isAdmin ? "查看并管理所有用户保存的图片，可直接编辑或按顺序多选创作新图" : "自动保存你生成与编辑成功的图片，可直接编辑或按顺序多选创作新图"}
+        description={isAdmin ? "查看并管理所有用户保存的图片，可直接编辑、重命名或按顺序多选创作新图" : "自动保存你生成与编辑成功的图片，可直接编辑、重命名或按顺序多选创作新图"}
         action={
           <div className="flex flex-wrap items-center gap-2">
             {isAdmin && users.length > 0 && (
@@ -285,8 +344,10 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
             {items.map((item) => {
               const owner = isAdmin ? (userNameMap.get(item.userId) ?? item.userId.slice(0, 8)) : null;
               const deleting = deletingKey === item.key;
+              const isRenaming = renamingKey === item.key;
               const orderIndex = selectedKeys.indexOf(item.key);
               const isSelected = orderIndex >= 0;
+              const title = displayTitle(item);
               return (
                 <figure
                   key={item.key}
@@ -297,12 +358,12 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
                       type="button"
                       onClick={() => (selecting ? toggleSelect(item.key) : openPreview(item))}
                       className={`size-full ${selecting ? "cursor-pointer" : "cursor-zoom-in"}`}
-                      aria-label={selecting ? `${isSelected ? "取消选择" : "选择"}图片 ${item.model ?? ""}` : `预览图片 ${item.model ?? ""}`}
+                      aria-label={selecting ? `${isSelected ? "取消选择" : "选择"}图片 ${title}` : `预览图片 ${title}`}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={imageUrl(item.key)}
-                        alt={item.model ?? "生成图片"}
+                        alt={title}
                         loading="lazy"
                         className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       />
@@ -333,35 +394,97 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
                     </button>
                   </div>
                   <figcaption className="flex flex-1 flex-col gap-2 p-3 text-xs">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {item.operation && (
-                        <Pill className={item.operation === "edits" ? "text-violet-700" : "text-sky-700"}>
-                          {item.operation === "edits" ? "编辑" : "生成"}
-                        </Pill>
-                      )}
-                      {item.model && <span className="truncate font-medium text-zinc-800" title={item.model}>{item.model}</span>}
-                    </div>
+                    {isRenaming ? (
+                      <form onSubmit={(e) => void submitRename(e, item.key)} className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={renameDraft}
+                          maxLength={80}
+                          autoFocus
+                          disabled={savingRename}
+                          aria-label="图片名称"
+                          placeholder="输入图片名称"
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") {
+                              e.preventDefault();
+                              cancelRename();
+                            }
+                          }}
+                          className="h-7 min-w-0 flex-1 rounded-lg border border-violet-300 bg-white px-2 text-xs text-zinc-800 outline-none focus:border-violet-500"
+                        />
+                        <button
+                          type="submit"
+                          disabled={savingRename}
+                          aria-label="保存名称"
+                          className="btn-primary h-7 px-2 text-xs"
+                        >
+                          {savingRename ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingRename}
+                          onClick={cancelRename}
+                          aria-label="取消重命名"
+                          className="btn-ghost h-7 px-1.5 text-xs"
+                        >
+                          <X size={12} />
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        {item.operation && (
+                          <Pill className={`shrink-0 ${item.operation === "edits" ? "text-violet-700" : "text-sky-700"}`}>
+                            {item.operation === "edits" ? "编辑" : "生成"}
+                          </Pill>
+                        )}
+                        <span className="min-w-0 flex-1 truncate font-medium text-zinc-800" title={title}>
+                          {title}
+                        </span>
+                      </div>
+                    )}
+                    {item.name && item.model && !isRenaming && (
+                      <div className="truncate text-[11px] text-zinc-500" title={item.model}>
+                        {item.model}
+                      </div>
+                    )}
                     <div className="flex items-center justify-between text-[11px] text-zinc-500">
                       <span>{owner ? `${owner} · ` : ""}{formatTime(item.createdAt)}</span>
                       <span className="tabular-nums">{formatBytes(item.size)}</span>
                     </div>
-                    <div className="mt-auto flex items-center justify-end gap-1.5 pt-1">
+                    <div className="mt-auto flex items-center justify-end gap-1 pt-1">
                       <Link
                         href={buildFolderEditHref(createHref, [item.key])}
-                        className="btn-ghost h-7 px-2.5 text-xs text-violet-700 hover:bg-violet-50"
+                        className="btn-ghost h-7 px-2 text-xs text-violet-700 hover:bg-violet-50"
                       >
                         <WandSparkles size={13} />
                         编辑
                       </Link>
-                      <a href={imageUrl(item.key, true)} download className="btn-ghost h-7 px-2.5 text-xs">
+                      <button
+                        type="button"
+                        disabled={savingRename}
+                        onClick={() => startRename(item)}
+                        aria-label="重命名图片"
+                        title="重命名"
+                        className="btn-ghost h-7 px-2 text-xs"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <a
+                        href={imageUrl(item.key, true)}
+                        download
+                        aria-label="下载图片"
+                        title="下载"
+                        className="btn-ghost h-7 px-2 text-xs"
+                      >
                         <Download size={13} />
-                        下载
                       </a>
                       <button
                         type="button"
                         disabled={deleting}
                         onClick={() => void handleDelete(item.key)}
                         aria-label="删除图片"
+                        title="删除"
                         className="btn-ghost h-7 px-2 text-xs text-rose-600 hover:bg-rose-50"
                       >
                         {deleting ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
@@ -429,7 +552,7 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={imageUrl(previewItem.key)}
-              alt={previewItem.model ?? "生成图片"}
+              alt={displayTitle(previewItem)}
               className="max-h-[88dvh] max-w-[92vw] rounded-xl object-contain"
             />
           </div>
