@@ -11,6 +11,7 @@ import {
   ChevronsLeft,
   Clapperboard,
   Coins,
+  FolderOpen,
   ImagePlus,
   KeyRound,
   LayoutDashboard,
@@ -34,10 +35,19 @@ type NavGroup = { title: string; items: NavItem[] };
 function mediaGroups(prefix: string): NavGroup[] {
   return [
     {
-      title: "AI 创作",
+      title: "图片",
       items: [
         { href: `${prefix}/images`, label: "图片创作", icon: ImagePlus },
-        { href: `${prefix}/videos/generate`, label: "视频生成", icon: Clapperboard, soon: true },
+        { href: `${prefix}/images/folder`, label: "图片文件夹", icon: FolderOpen },
+      ],
+    },
+    {
+      title: "视频",
+      items: [{ href: `${prefix}/videos/generate`, label: "视频生成", icon: Clapperboard, soon: true }],
+    },
+    {
+      title: "更多创作",
+      items: [
         { href: `${prefix}/pages`, label: "页面生成", icon: LayoutTemplate, soon: true },
         { href: `${prefix}/sheets`, label: "表格生成", icon: Table2, soon: true },
         { href: `${prefix}/agents`, label: "Agent 智能体", icon: Bot, soon: true },
@@ -70,8 +80,9 @@ const NAVS: Record<"console" | "workspace", { home: string; subtitle: string; gr
     home: "/workspace",
     subtitle: "创作工作台",
     groups: [
+      ...mediaGroups("/workspace"),
       {
-        title: "工作台",
+        title: "AI 网关",
         items: [
           { href: "/workspace", label: "用量", icon: LayoutDashboard },
           { href: "/workspace/keys", label: "API Keys", icon: KeyRound },
@@ -80,7 +91,6 @@ const NAVS: Record<"console" | "workspace", { home: string; subtitle: string; gr
           { href: "/workspace/docs", label: "接入文档", icon: BookOpen },
         ],
       },
-      ...mediaGroups("/workspace"),
     ],
   },
 };
@@ -98,8 +108,19 @@ function reducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function isActive(href: string, home: string, pathname: string) {
-  return href === home ? pathname === home : pathname.startsWith(href);
+function matchesHref(href: string, home: string, pathname: string) {
+  if (href === home) return pathname === home;
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function findActiveHref(items: readonly NavItem[], home: string, pathname: string) {
+  let best: string | undefined;
+  for (const item of items) {
+    if (matchesHref(item.href, home, pathname) && (!best || item.href.length > best.length)) {
+      best = item.href;
+    }
+  }
+  return best;
 }
 
 /** 让一个浮层滑到目标位置；浮层原本不可见时直接出现在目标处，不从上次的位置飞过来 */
@@ -176,7 +197,7 @@ function Sidebar({ variant, account, collapsed, onToggle }: { variant: NavVarian
   // 点击后立即把高亮移到目标项，不等新页面数据返回；路径一变就以真实路径为准
   const [clicked, setClicked] = useState<{ href: string; from: string } | null>(null);
   const items = nav.groups.flatMap((g) => g.items);
-  const activeHref = clicked?.from === pathname ? clicked.href : items.find((item) => isActive(item.href, nav.home, pathname))?.href;
+  const activeHref = clicked?.from === pathname ? clicked.href : findActiveHref(items, nav.home, pathname);
 
   // 高亮块 FLIP：新的高亮块从上一个位置滑过来
   useLayoutEffect(() => {
@@ -350,10 +371,12 @@ function PendingSweep() {
 export function MobileNav({ variant = "console" }: { variant?: NavVariant }) {
   const pathname = usePathname();
   const nav = NAVS[variant];
+  const items = nav.groups.flatMap((group) => group.items);
+  const activeHref = findActiveHref(items, nav.home, pathname);
   return (
     <nav className="glass mb-4 flex gap-1 overflow-x-auto p-2 md:hidden">
-      {nav.groups.flatMap((group) => group.items).map(({ href, label }) => {
-        const active = isActive(href, nav.home, pathname);
+      {items.map(({ href, label }) => {
+        const active = href === activeHref;
         return (
           <Link key={href} href={href} className={`shrink-0 rounded-lg px-3 py-1.5 text-xs transition ${active ? "bg-white font-medium text-teal-900 ring-1 ring-teal-900/12 shadow-xs" : "text-stone-500 hover:text-stone-900"}`}>
             {label}

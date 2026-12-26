@@ -158,14 +158,18 @@ export function extractImageFacts(params: {
     return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
   };
 
-  // 统计编辑表单里的输入图片数量（支持 image 与 image[] 多图上传）
+  // 统计编辑请求里的输入图片数量（支持 multipart 的 image / image[] 以及 JSON 的 images / input_references / image）
   let inputImages = 0;
   if (form) {
     for (const key of ["image", "image[]"]) {
       for (const v of form.getAll(key)) {
-        if (v !== "" && v !== null) inputImages++;
+        if (typeof v === "string" ? v !== "" : v.size > 0) inputImages++;
       }
     }
+  } else if (body) {
+    const raw = body.images ?? body.input_references ?? body.image;
+    if (Array.isArray(raw)) inputImages = raw.filter((v) => v !== "" && v != null).length;
+    else if (raw !== "" && raw != null) inputImages = 1;
   }
 
   const size = readStr("size");

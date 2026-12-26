@@ -23,6 +23,15 @@ test("resolveImageOperation 按请求形态判定合并入口的操作", () => {
   const empty = new FormData();
   empty.set("image", "");
   assert.equal(resolveImageOperation(true, empty), null);
+  // 空文件视作没传
+  const emptyBlob = new FormData();
+  emptyBlob.append("image[]", new Blob([], { type: "image/png" }), "empty.png");
+  assert.equal(resolveImageOperation(true, emptyBlob), null);
+  // 多图使用 image[]：编辑
+  const multi = new FormData();
+  multi.append("image[]", new Blob(["a"], { type: "image/png" }), "a.png");
+  multi.append("image[]", new Blob(["b"], { type: "image/jpeg" }), "b.jpg");
+  assert.equal(resolveImageOperation(true, multi), "edits");
 });
 
 test("buildUpstreamHeaders 在 multipart 请求中不手写 content-type，交给 fetch 生成 boundary", () => {
@@ -234,7 +243,7 @@ test("Gemini：mergeUsage 解析 usageMetadata（含缓存与思考 token）及�
 test("Gemini：tapSseUsage 透传 SSE 并同时统计内嵌图片与 usageMetadata", async () => {
   const enc = new TextEncoder();
   const chunks = [
-    'data: {"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"abc"}}]}}]}\n\n',
+    'data: {"candidates":[{"content":{"parts":[{"thought":true,"inlineData":{"mimeType":"image/png","data":"draft"}},{"inlineData":{"mimeType":"image/png","data":"abc"}}]}}]}\n\n',
     'data: {"usageMetadata":{"promptTokenCount":50,"candidatesTokenCount":12}}\n\n',
   ];
   const src = new ReadableStream<Uint8Array>({
@@ -243,7 +252,9 @@ test("Gemini：tapSseUsage 透传 SSE 并同时统计内嵌图片与 usageMetada
       c.close();
     },
   });
-  const { stream, done } = tapSseUsage(src);
+  const captured: Array<{ mimeType: string; data: string }> = [];
+  const { stream, done } = tapSseUsage(src, { onImage: (image) => captured.push(image) });
   assert.equal(await new Response(stream).text(), chunks.join(""));
   assert.deepEqual(await done, { inputTokens: 50, outputTokens: 12, imageCount: 1 });
+  assert.deepEqual(captured, [{ mimeType: "image/png", data: "abc" }]);
 });

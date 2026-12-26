@@ -1,5 +1,11 @@
 import { headers } from "next/headers";
 import { PageHeader } from "@/components/ui";
+import {
+  GPT_IMAGE_1_PRESETS,
+  GPT_IMAGE_ASPECT_RATIOS,
+  GPT_IMAGE_RESOLUTIONS,
+  imagePreset,
+} from "@/lib/image-sizes";
 
 function Code({ children }: { children: string }) {
   return <pre className="overflow-x-auto rounded-xl border border-zinc-900/10 bg-white/70 p-4 font-mono text-xs leading-relaxed text-zinc-700">{children}</pre>;
@@ -131,27 +137,68 @@ curl "${geminiBase}/models/gemini-2.5-flash:generateContent" \
           <p className="text-sm text-zinc-700">
             图片接口接受 OpenAI Images 请求。原生 Images 上游可设置 <code className="font-mono text-teal-700">openai_images</code> 或沿用请求协议。Gemini 生图模型需将上游协议设为 <code className="font-mono text-teal-700">gemini_generate_content</code>，且供应商需启用该协议。
           </p>
-          <Code>{`# 生成（JSON）
+          <Code>{`# 生成（JSON，可传 size 或 aspect_ratio + resolution）
 curl ${base}/images/generations \\
   -H "Authorization: Bearer sk-tn-..." \\
   -H "Content-Type: application/json" \\
-  -d '{"model":"gpt-image-1","prompt":"一只宇航员橘猫，水彩风格","n":1,"size":"1024x1024"}'
+  -d '{"model":"gpt-image-2.6-sunburst","prompt":"一只宇航员橘猫，水彩风格","n":1,"aspect_ratio":"16:9","resolution":"2K"}'
 
-# 编辑（multipart/form-data）
+# 编辑（multipart/form-data，多图可重复传 image[]）
 curl ${base}/images/edits \\
   -H "Authorization: Bearer sk-tn-..." \\
-  -F "model=gpt-image-1" \\
+  -F "model=gpt-image-2.6-sunburst" \\
   -F "prompt=把背景换成日落海边" \\
-  -F "image=@./input.png"`}</Code>
+  -F "aspect_ratio=16:9" \\
+  -F "resolution=2K" \\
+  -F "image[]=@./input1.png" \\
+  -F "image[]=@./input2.png"`}</Code>
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-zinc-700">
             <li>同步请求可设置 <code className="font-mono">response_format: "url"</code>。网关保留上游已有的 HTTP(S) 链接，并为 Base64 图片生成 <code className="font-mono">data[].url</code> 临时链接。持有临时链接即可访问，链接有效期为 24 小时。</li>
             <li>Gemini 上游的生成和编辑均调用 <code className="font-mono">generateContent</code>。省略返回格式或指定 <code className="font-mono">b64_json</code> 时，结果见 <code className="font-mono">data[].b64_json</code>。可上传 <code className="font-mono">image</code> 或 <code className="font-mono">image[]</code>，也可用 JSON 的 <code className="font-mono">images[].image_url</code> 传入图片 data URL。</li>
-            <li>Nano 图片生成与编辑可传 <code className="font-mono">size: "1817x2272"</code>，等价于 <code className="font-mono">aspect_ratio: "4:5", resolution: "2K"</code>。同时传入时，非 auto 的宽高比、分辨率分别优先于尺寸推算值。</li>
-            <li>图片工作台可查看 1K、2K、4K、8K 对应的像素尺寸，实际支持范围取决于上游模型。Gemini 对表外尺寸按宽高比和像素面积推算，原生 Nano Images 将表内组合转成 <code className="font-mono">size</code>。</li>
+            <li>Nano 与 GPT Image 生成和编辑均支持传 <code className="font-mono">aspect_ratio</code> 与 <code className="font-mono">resolution</code>（如 <code className="font-mono">aspect_ratio: "16:9", resolution: "2K"</code>），也支持等价的 <code className="font-mono">size</code>（<code className="font-mono">WxH</code>）。单传 <code className="font-mono">aspect_ratio</code> 时默认 <code className="font-mono">1K</code>，单传 <code className="font-mono">resolution</code> 时默认 <code className="font-mono">1:1</code>；与 <code className="font-mono">size</code> 同时传入时，非 <code className="font-mono">auto</code> 的宽高比、分辨率分别优先于尺寸推算值。</li>
+            <li>网关会按上游模型自动映射像素尺寸：Gemini 转为 <code className="font-mono">imageConfig</code>，原生 Nano 与 GPT Image 映射为对应模型可接受的 <code className="font-mono">size</code>（<code className="font-mono">WxH</code>）并移除 <code className="font-mono">aspect_ratio</code> / <code className="font-mono">resolution</code>（含 <code className="font-mono">auto</code>）。图片工作台可查看各分辨率对应的实际像素尺寸。</li>
             <li>这里按 OpenAI 官方接口保持两个端点。内置图片页用的是合并后的单一入口，按请求形态自动选择生成或编辑，仅供页面使用，不对外开放。</li>
             <li>路由、标签、优先级、权重、故障转移与文本接口一致；响应头同样带 <code className="font-mono text-teal-700">x-gateway-provider</code> 与 <code className="font-mono text-teal-700">x-gateway-attempts</code>。</li>
             <li>编辑接口受平台请求体大小限制，建议直接上传图片；超大文件请先压缩或改用供应商的直传方案。</li>
           </ul>
+          <div className="space-y-2.5 pt-1">
+            <h3 className="text-xs font-semibold text-zinc-800">GPT Image 尺寸映射（aspect_ratio + resolution → size）</h3>
+            <p className="text-xs leading-relaxed text-zinc-600">
+              GPT Image 2 / 2.5 / 2.6（Sunburst / Flare）要求宽高均为 16 的倍数、单边不超过 3840、总像素在 655,360–8,294,400 之间且宽高比在 1:3–3:1 之间。下表为预设映射；表外合法比例（如 <code className="font-mono">2:1</code>）也会按相同约束动态计算；超出范围（如 <code className="font-mono">8K</code>、<code className="font-mono">1:4</code>、<code className="font-mono">1:8</code>）返回 400。
+            </p>
+            <div className="overflow-x-auto rounded-xl border border-zinc-900/10 bg-white/70">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-900/10 bg-zinc-900/[0.03] text-zinc-600">
+                    <th className="px-3 py-2 font-medium">aspect_ratio</th>
+                    {GPT_IMAGE_RESOLUTIONS.map((tier) => (
+                      <th key={tier} className="px-3 py-2 font-medium">{tier}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-900/[0.06] font-mono text-zinc-700">
+                  {GPT_IMAGE_ASPECT_RATIOS.map((ratio) => (
+                    <tr key={ratio}>
+                      <td className="px-3 py-1.5 font-semibold text-teal-700">{ratio}</td>
+                      {GPT_IMAGE_RESOLUTIONS.map((tier) => (
+                        <td key={tier} className="px-3 py-1.5">{imagePreset("gpt_image", ratio, tier)?.size ?? "—"}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="text-xs leading-relaxed text-zinc-600">
+              GPT Image 1 / 1.5 / 1-mini 仅支持 <code className="font-mono">1K</code> 下的三组固定尺寸：
+              {GPT_IMAGE_1_PRESETS.map((p, i) => (
+                <span key={p.aspectRatio}>
+                  {i > 0 && "、"}
+                  <code className="font-mono text-teal-700">{p.aspectRatio}</code> → <code className="font-mono">{p.size}</code>
+                </span>
+              ))}
+              ，传入其他比例或分辨率返回 400。
+            </p>
+          </div>
         </section>
 
         <section className="glass p-5">

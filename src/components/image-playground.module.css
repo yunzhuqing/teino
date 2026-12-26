@@ -6,7 +6,7 @@
   padding: 0 clamp(0px, 2vw - 14px, 24px) 32px;
 }
 
-.studio :is(button:not(.zoom), select):not(:disabled) { cursor: pointer; }
+.studio :is(button:not(.zoom):not(.thumbButton), select):not(:disabled) { cursor: pointer; }
 .studio :is(button, a, select):focus-visible,
 .studio label:has(select:focus-visible) { outline: 3px solid #0d9488; outline-offset: 3px; }
 .studio svg { flex-shrink: 0; }
@@ -117,8 +117,86 @@
 .upload:hover svg { transform: translateY(-2px); }
 .upload img { width: 100%; height: 100%; object-fit: cover; animation: rise .3s var(--ease); }
 .upload:has(img) { border: none; }
-.remove { position: absolute; top: -7px; right: -7px; background: #292524; border: 2px solid white; border-radius: 50%; color: white; padding: 4px; }
-.drop { position: absolute; inset: 0; border-radius: inherit; background: #effaf8ed; color: var(--accent); display: grid; place-items: center; pointer-events: none; }
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 2px 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #eae4d8;
+}
+.thumb {
+  position: relative;
+  width: 68px;
+  aspect-ratio: 1;
+  flex-shrink: 0;
+}
+.thumbButton {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 13px;
+  overflow: hidden;
+  border: 1px solid #e2ddd2;
+  background: #f8f5ef;
+  cursor: zoom-in;
+}
+.thumbButton img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: rise .3s var(--ease);
+}
+.indexBadge {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: #1c1917c4;
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  pointer-events: none;
+}
+.uploadCompact {
+  width: 68px;
+  aspect-ratio: 1;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #6b645c;
+  font-size: 11px;
+  border-radius: 13px;
+  border: 1px dashed #cfc9bc;
+  background: #f8f5ef;
+  transition: background .2s, color .2s, border-color .2s;
+}
+.uploadCompact:hover { background: #effaf8; color: var(--accent); border-color: currentColor; }
+.attachMeta {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #78716c;
+}
+.clearAll {
+  color: #0f766e;
+  font-weight: 500;
+}
+.clearAll:hover { text-decoration: underline; }
+.remove { position: absolute; top: -7px; right: -7px; background: #292524; border: 2px solid white; border-radius: 50%; color: white; padding: 3px; z-index: 1; }
+.drop { position: absolute; inset: 0; border-radius: inherit; background: #effaf8ed; color: var(--accent); display: grid; place-items: center; pointer-events: none; z-index: 2; }
 
 .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .chip, .balance, .shuffle, .generate {
@@ -259,6 +337,27 @@
   animation: rise .45s var(--ease);
 }
 .editIntro .zoom img { width: auto; max-height: clamp(160px, 26vh, 320px); }
+.editPreviewGrid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin: 0 auto 20px;
+}
+.editPreviewItem {
+  position: relative;
+}
+.editPreviewItem .zoom {
+  margin: 0;
+  border-radius: 15px;
+  border-width: 3px;
+}
+.editPreviewItem .zoom img {
+  height: clamp(96px, 16vh, 148px);
+  width: auto;
+  max-width: min(44vw, 190px);
+  object-fit: cover;
+}
 .editIntro h2 { font-size: clamp(24px, 4cqw, 32px); }
 .studio dialog { margin: auto; border-radius: 14px; }
 .studio dialog::backdrop { background: #181715d9; }
@@ -277,6 +376,10 @@
   .fan { margin-bottom: 15px; }
   .composer { padding: 14px; border-radius: 20px; }
   .upload { width: 64px; border-radius: 12px; font-size: 11px; gap: 4px; }
+  .attachments { gap: 8px; margin-bottom: 12px; padding-bottom: 12px; }
+  .thumb, .uploadCompact { width: 58px; }
+  .thumbButton, .uploadCompact { border-radius: 11px; }
+  .attachMeta { width: 100%; justify-content: space-between; margin-left: 0; }
   .prompt { gap: 12px; margin-bottom: 14px; }
   .prompt textarea { padding-top: 0; }
   .model { max-width: 44cqw; }

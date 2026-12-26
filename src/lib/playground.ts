@@ -6,7 +6,7 @@ import { decrypt } from "./crypto";
 import { db } from "./db";
 import { apiKeys, entityTags, users } from "./db/schema";
 import { loadCatalog, visibleEntries, type CatalogEntry } from "./gateway/catalog";
-import { isNanoImageModel } from "./image-sizes";
+import { imageSizeProfile, isNanoImageModel, type ImageSizeProfile } from "./image-sizes";
 import { SESSION_COOKIE, verifySessionToken } from "./session";
 
 /**
@@ -32,7 +32,7 @@ export type ImagePlaygroundProtocol = "openai_images" | "gemini_generate_content
 export interface ImagePlaygroundModel {
   name: string;
   protocol: ImagePlaygroundProtocol;
-  nano: boolean;
+  sizeProfile: ImageSizeProfile | null;
 }
 
 export interface ImagePlaygroundData {
@@ -66,7 +66,11 @@ function collectImageModels(entries: readonly CatalogEntry[]): ImagePlaygroundMo
     if (!protocol) continue;
     // 优先保留已匹配的协议（同名模型一般协议一致）
     if (!map.has(e.modelName)) {
-      map.set(e.modelName, { name: e.modelName, protocol, nano: isNanoImageModel(e.modelName, e.upstreamModel) });
+      map.set(e.modelName, {
+        name: e.modelName,
+        protocol,
+        sizeProfile: protocol === "gemini_generate_content" ? "nano" : imageSizeProfile(e.upstreamModel, e.modelName),
+      });
     }
   }
   return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));

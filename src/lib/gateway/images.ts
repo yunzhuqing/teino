@@ -7,12 +7,12 @@ import { selectPeriod } from "../billing/pricing";
 import type { UsageMetrics } from "../billing/rules";
 import { sha256 } from "../crypto";
 import type { ApiType } from "../db/schema";
-import { isNanoImageModel } from "../image-sizes";
+import { imageSizeProfile } from "../image-sizes";
 import { convertErrorBody } from "./convert";
 import { buildGeminiImageRequest, buildOpenAIImageResponse } from "./gemini-images";
 import { callUpstream, errorResponse, extractKey, parseJsonObject, pickHeaders } from "./http";
 import { resolveImageDimensions } from "./image-dimensions";
-import { materializeImageUrls } from "./image-storage";
+import { materializeImageUrls, saveOpenAIImages } from "./image-storage";
 import { writeLog, type LogEntry } from "./logs";
 import { buildNativeImageRequest } from "./native-images";
 import { buildOpenRouterEdit, isOpenRouterEdit } from "./openrouter-images";
@@ -141,16 +141,40 @@ export async function handleImageRequest(
       plan = plan.filter((target) => !needsOpenRouterEdit(target));
     }
   }
-  plan = plan.slice(0, MAX_ATTEMPTS);
 
-  const nano = resolveImageDimensions((key) => form ? form.get(key) : body?.[key], "nano");
-  const nativeSize = (target: CandidateWithSecret) =>
-    isNanoImageModel(model, target.upstreamModel) ? nano.size : undefined;
+  const readField = (key: string) => (form ? form.get(key) : body?.[key]);
+  const targetDimensions = new Map<string, ReturnType<typeof resolveImageDimensions>>();
+  const compatibleTargets: CandidateWithSecret[] = [];
+  for (const target of plan) {
+    if (upstreamApiType(target, API_TYPE) === GEMINI) {
+      compatibleTargets.push(target);
+      continue;
+    }
+    const profile = imageSizeProfile(target.upstreamModel, model);
+    if (!profile) {
+      compatibleTargets.push(target);
+      continue;
+    }
+    try {
+      targetDimensions.set(target.modelId, resolveImageDimensions(readField, profile));
+      compatibleTargets.push(target);
+    } catch (err) {
+      requestError = errMsg(err);
+    }
+  }
+  plan = compatibleTargets.slice(0, MAX_ATTEMPTS);
 
   const imageFacts = (target: CandidateWithSecret, period: string, outputImages: number) => {
     const facts = extractImageFacts({ operation, body, form, priorityTier, period, outputImages });
     if (upstreamApiType(target, API_TYPE) !== GEMINI || !geminiRequest) {
-      return nativeSize(target) ? { ...facts, ...nano } : facts;
+      const dims = targetDimensions.get(target.modelId);
+      if (!dims) return facts;
+      return {
+        ...facts,
+        ...(dims.aspectRatio ? { aspectRatio: dims.aspectRatio } : {}),
+        ...(dims.resolution ? { resolution: dims.resolution } : {}),
+        ...(dims.size ? { size: dims.size } : {}),
+      };
     }
     return {
       ...facts,
@@ -267,8 +291,16 @@ export async function handleImageRequest(
     // URL 由网关保证，原生 Images 上游可返回它的默认格式。
     // 只改写本次上游请求；原始表单和 edits 语义保留给故障转移、日志与计费。
     const routerEdit = openRouterEdit && needsOpenRouterEdit(target) ? openRouterEdit : undefined;
+    const dims = targetDimensions.get(target.modelId);
     const upstreamBody = convertedRequest?.json
-      ?? buildNativeImageRequest(routerEdit?.body ?? body, routerEdit ? null : form, target.upstreamModel, wantsUrl, nativeSize(target));
+      ?? buildNativeImageRequest(
+        routerEdit?.body ?? body,
+        routerEdit ? null : form,
+        target.upstreamModel,
+        wantsUrl,
+        dims?.size,
+        dims !== undefined,
+      );
 
     log.attempts++;
     log.providerId = target.provider.id;
@@ -345,7 +377,13 @@ export async function handleImageRequest(
 
     chargedTarget = target;
     const billedImages = actualImages || requestedImages;
-    after(() => finish(status, usage, billedImages));
+    const archivePayload = converted ?? parsed;
+    after(async () => {
+      await Promise.allSettled([
+        finish(status, usage, billedImages),
+        saveOpenAIImages(archivePayload, req.url, { userId: caller.userId, model, operation }),
+      ]);
+    });
     return new Response(result ? JSON.stringify(result) : text, { status, headers });
   }
 
