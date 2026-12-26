@@ -2,9 +2,22 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { Download, FolderOpen, ImagePlus, Loader2, Maximize2, RefreshCw, Trash2, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  CheckSquare,
+  Download,
+  FolderOpen,
+  ImagePlus,
+  Loader2,
+  Maximize2,
+  RefreshCw,
+  Trash2,
+  WandSparkles,
+  X,
+} from "lucide-react";
 import { EmptyState, PageHeader, Pill } from "./ui";
 import type { SavedImageItem } from "@/lib/gateway/image-storage";
+import { buildFolderEditHref, MAX_UPLOAD_IMAGES } from "@/lib/image-upload";
 
 export interface FolderUserOption {
   id: string;
@@ -44,10 +57,13 @@ function imageUrl(key: string, download = false): string {
 }
 
 export function ImageFolder({ initialItems, initialCursor, storageAvailable, isAdmin, users = [] }: ImageFolderProps) {
+  const router = useRouter();
   const [items, setItems] = useState<SavedImageItem[]>(initialItems);
   const [nextCursor, setNextCursor] = useState<string | null>(initialCursor);
   const [available, setAvailable] = useState(storageAvailable);
   const [selectedUserId, setSelectedUserId] = useState("");
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [selectMode, setSelectMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
@@ -57,6 +73,32 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
 
   const userNameMap = new Map(users.map((u) => [u.id, u.name]));
   const createHref = isAdmin ? "/images" : "/console/images";
+  const hasSelection = selectedKeys.length > 0;
+  const selecting = selectMode || hasSelection;
+
+  function toggleSelect(key: string) {
+    setError("");
+    setSelectedKeys((prev) => {
+      const idx = prev.indexOf(key);
+      if (idx >= 0) return prev.filter((k) => k !== key);
+      if (prev.length >= MAX_UPLOAD_IMAGES) {
+        setError(`最多同时选择 ${MAX_UPLOAD_IMAGES} 张图片进行创作。`);
+        return prev;
+      }
+      return [...prev, key];
+    });
+  }
+
+  function clearSelection() {
+    setSelectedKeys([]);
+    setSelectMode(false);
+    setError("");
+  }
+
+  function openInStudio(keys: readonly string[]) {
+    if (!keys.length) return;
+    router.push(buildFolderEditHref(createHref, keys));
+  }
 
   async function fetchFolder(opts: { cursor?: string; userId?: string; append?: boolean } = {}) {
     const { cursor, userId = selectedUserId, append = false } = opts;
@@ -76,6 +118,7 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
       setAvailable(Boolean(data.storageAvailable));
       setNextCursor(data.nextCursor ?? null);
       setItems((prev) => (append ? [...prev, ...(data.items ?? [])] : (data.items ?? [])));
+      if (!append) setSelectedKeys([]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "加载图片文件夹失败");
     } finally {
@@ -96,6 +139,7 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
         return;
       }
       setItems((prev) => prev.filter((item) => item.key !== key));
+      setSelectedKeys((prev) => prev.filter((k) => k !== key));
       if (previewItem?.key === key) {
         dialogRef.current?.close();
         setPreviewItem(null);
@@ -116,7 +160,7 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
     <>
       <PageHeader
         title="图片文件夹"
-        description={isAdmin ? "查看并管理所有用户生成和编辑后自动保存的图片" : "自动保存你生成与编辑成功的图片，随时预览或下载"}
+        description={isAdmin ? "查看并管理所有用户保存的图片，可直接编辑或按顺序多选创作新图" : "自动保存你生成与编辑成功的图片，可直接编辑或按顺序多选创作新图"}
         action={
           <div className="flex flex-wrap items-center gap-2">
             {isAdmin && users.length > 0 && (
@@ -136,6 +180,19 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
                   <option key={u.id} value={u.id}>{u.name}</option>
                 ))}
               </select>
+            )}
+            {items.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (selecting) clearSelection();
+                  else setSelectMode(true);
+                }}
+                className={`btn-ghost h-9 px-3 text-xs ${selecting ? "border-violet-400 bg-violet-50 text-violet-700" : ""}`}
+              >
+                <CheckSquare size={14} />
+                {selecting ? "退出多选" : "多选创作"}
+              </button>
             )}
             <button
               type="button"
@@ -160,6 +217,52 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
         </p>
       )}
 
+      {selecting && items.length > 0 && (
+        <div className="glass mb-4 flex flex-wrap items-center gap-3 px-4 py-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs text-zinc-600">
+            <span className="font-medium text-zinc-800">
+              {hasSelection ? `已按顺序选择 ${selectedKeys.length} / ${MAX_UPLOAD_IMAGES} 张` : "点击图片按顺序选择（1、2、3…）"}
+            </span>
+            {hasSelection && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedKeys.map((key, idx) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => toggleSelect(key)}
+                    title={`点击移除第 ${idx + 1} 张`}
+                    className="group/chip relative size-8 overflow-hidden rounded-lg ring-1 ring-violet-400/60"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={imageUrl(key)} alt={`已选第 ${idx + 1} 张`} className="size-full object-cover" />
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-[10px] font-semibold text-white group-hover/chip:bg-rose-600/80">
+                      <span className="group-hover/chip:hidden">{idx + 1}</span>
+                      <X size={12} className="hidden group-hover/chip:block" />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {hasSelection && (
+              <button type="button" onClick={clearSelection} className="btn-ghost h-8 px-3 text-xs">
+                清空
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!hasSelection}
+              onClick={() => openInStudio(selectedKeys)}
+              className="btn-primary h-8 px-3.5 text-xs disabled:opacity-50"
+            >
+              <WandSparkles size={13} />
+              {selectedKeys.length > 1 ? `用这 ${selectedKeys.length} 张图创作` : "编辑所选图片"}
+            </button>
+          </div>
+        </div>
+      )}
+
       {!available ? (
         <div className="glass">
           <EmptyState
@@ -182,25 +285,53 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
             {items.map((item) => {
               const owner = isAdmin ? (userNameMap.get(item.userId) ?? item.userId.slice(0, 8)) : null;
               const deleting = deletingKey === item.key;
+              const orderIndex = selectedKeys.indexOf(item.key);
+              const isSelected = orderIndex >= 0;
               return (
-                <figure key={item.key} className="glass group flex flex-col overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => openPreview(item)}
-                    className="relative aspect-square w-full cursor-zoom-in overflow-hidden bg-zinc-950/5"
-                    aria-label={`预览图片 ${item.model ?? ""}`}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={imageUrl(item.key)}
-                      alt={item.model ?? "生成图片"}
-                      loading="lazy"
-                      className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                    />
-                    <span className="pointer-events-none absolute top-2.5 right-2.5 rounded-full bg-black/55 p-1.5 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                <figure
+                  key={item.key}
+                  className={`glass group flex flex-col overflow-hidden transition-shadow ${isSelected ? "ring-2 ring-violet-500" : ""}`}
+                >
+                  <div className="relative aspect-square w-full overflow-hidden bg-zinc-950/5">
+                    <button
+                      type="button"
+                      onClick={() => (selecting ? toggleSelect(item.key) : openPreview(item))}
+                      className={`size-full ${selecting ? "cursor-pointer" : "cursor-zoom-in"}`}
+                      aria-label={selecting ? `${isSelected ? "取消选择" : "选择"}图片 ${item.model ?? ""}` : `预览图片 ${item.model ?? ""}`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={imageUrl(item.key)}
+                        alt={item.model ?? "生成图片"}
+                        loading="lazy"
+                        className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleSelect(item.key)}
+                      aria-pressed={isSelected}
+                      aria-label={isSelected ? `已选为第 ${orderIndex + 1} 张，点击取消` : "按顺序加入多图创作"}
+                      title={isSelected ? `第 ${orderIndex + 1} 张（点击取消）` : "选择用于多图创作"}
+                      className={`absolute top-2.5 left-2.5 flex size-7 items-center justify-center rounded-full border-2 text-xs font-semibold transition ${
+                        isSelected
+                          ? "border-white bg-violet-600 text-white shadow-md"
+                          : selecting
+                            ? "border-white/90 bg-black/45 text-white hover:bg-violet-600/80"
+                            : "border-white/80 bg-black/35 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-violet-600/80"
+                      }`}
+                    >
+                      {isSelected ? orderIndex + 1 : ""}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openPreview(item)}
+                      aria-label="大图预览"
+                      className="absolute top-2.5 right-2.5 rounded-full bg-black/55 p-1.5 text-white opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-black/75"
+                    >
                       <Maximize2 size={14} />
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                   <figcaption className="flex flex-1 flex-col gap-2 p-3 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {item.operation && (
@@ -215,6 +346,13 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
                       <span className="tabular-nums">{formatBytes(item.size)}</span>
                     </div>
                     <div className="mt-auto flex items-center justify-end gap-1.5 pt-1">
+                      <Link
+                        href={buildFolderEditHref(createHref, [item.key])}
+                        className="btn-ghost h-7 px-2.5 text-xs text-violet-700 hover:bg-violet-50"
+                      >
+                        <WandSparkles size={13} />
+                        编辑
+                      </Link>
                       <a href={imageUrl(item.key, true)} download className="btn-ghost h-7 px-2.5 text-xs">
                         <Download size={13} />
                         下载
@@ -262,17 +400,32 @@ export function ImageFolder({ initialItems, initialCursor, storageAvailable, isA
       >
         {previewItem && (
           <div className="relative" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              aria-label="关闭预览"
-              onClick={() => {
-                dialogRef.current?.close();
-                setPreviewItem(null);
-              }}
-              className="absolute top-3 right-3 rounded-full bg-black/60 p-2 text-white hover:bg-black/80"
-            >
-              <X size={18} />
-            </button>
+            <div className="absolute top-3 right-3 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = previewItem.key;
+                  dialogRef.current?.close();
+                  setPreviewItem(null);
+                  openInStudio([target]);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-2 text-xs font-medium text-white shadow-lg hover:bg-violet-500"
+              >
+                <WandSparkles size={14} />
+                编辑这张图
+              </button>
+              <button
+                type="button"
+                aria-label="关闭预览"
+                onClick={() => {
+                  dialogRef.current?.close();
+                  setPreviewItem(null);
+                }}
+                className="rounded-full bg-black/60 p-2 text-white hover:bg-black/80"
+              >
+                <X size={18} />
+              </button>
+            </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={imageUrl(previewItem.key)}

@@ -10,7 +10,7 @@ import { ImageInspiration, StudioIntro } from "./image-inspiration";
 import styles from "./image-playground.module.css";
 import { imagePreset, imagePresetForSize, imageSizePresets } from "@/lib/image-sizes";
 import { resultFile, resultSource, type ResultImage } from "@/lib/image-result";
-import { buildImageEditFormData, MAX_UPLOAD_IMAGES, selectUploadFiles } from "@/lib/image-upload";
+import { ALLOWED_IMAGE_TYPES, buildImageEditFormData, MAX_UPLOAD_IMAGES, selectUploadFiles } from "@/lib/image-upload";
 import type { ImagePlaygroundData } from "@/lib/playground";
 
 interface GroundingSource {
@@ -67,7 +67,12 @@ function decodeProvider(value: string | null): string | null {
   }
 }
 
-export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) {
+export function ImagePlayground({
+  models,
+  keys,
+  isAdmin,
+  initialImageKeys = [],
+}: ImagePlaygroundData & { initialImageKeys?: string[] }) {
   const [model, setModel] = useState(models[0]?.name ?? "");
   const [keyId, setKeyId] = useState(keys[0]?.id ?? "");
   const [prompt, setPrompt] = useState("");
@@ -81,6 +86,7 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
   const [originals, setOriginals] = useState<UploadedImage[]>([]);
   const [maskFile, setMaskFile] = useState<File | null>(null);
   const [pending, setPending] = useState(false);
+  const [loadingInitial, setLoadingInitial] = useState(initialImageKeys.length > 0);
   const [error, setError] = useState("");
   const [results, setResults] = useState<ResultImage[]>([]);
   const resultUrls = useMemo(() => results.map(resultSource), [results]);
@@ -120,8 +126,69 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
   useEffect(() => () => {
     for (const item of originalsRef.current) URL.revokeObjectURL(item.url);
   }, []);
+  const initialKeysSignature = initialImageKeys.join("\n");
+  useEffect(() => {
+    if (!initialKeysSignature) return;
+    const keysToLoad = initialKeysSignature.split("\n");
+    let cancelled = false;
+    setLoadingInitial(true);
+    setError("");
+    Promise.all(
+      keysToLoad.map(async (key, i) => {
+        try {
+          const res = await fetch(`/api/images/folder?key=${encodeURIComponent(key)}`, {
+            credentials: "same-origin",
+            signal: AbortSignal.timeout(30_000),
+          });
+          if (!res.ok) return null;
+          const blob = await res.blob();
+          const type = blob.type.split(";")[0];
+          if (!blob.size || !ALLOWED_IMAGE_TYPES.has(type)) return null;
+          const ext = type === "image/jpeg" ? "jpg" : type.slice(6);
+          return new File([blob], `folder-${i + 1}.${ext}`, { type });
+        } catch {
+          return null;
+        }
+      }),
+    )
+      .then((loaded) => {
+        if (cancelled) return;
+        const files = loaded.filter((file): file is File => file !== null);
+        const failedCount = loaded.length - files.length;
+        if (files.length > 0) {
+          for (const prev of originalsRef.current) URL.revokeObjectURL(prev.url);
+          setMaskFile(null);
+          setOriginals(
+            files.map((file) => ({
+              id: `upload-${++nextUploadId.current}`,
+              file,
+              url: URL.createObjectURL(file),
+              resultIndex: null,
+            })),
+          );
+          if (window.location.search.includes("ref=")) {
+            window.history.replaceState(null, "", window.location.pathname);
+          }
+          requestAnimationFrame(() => promptInput.current?.focus());
+        }
+        if (failedCount > 0) {
+          setError(
+            files.length > 0
+              ? `有 ${failedCount} 张文件夹图片无法载入，已按顺序载入其余 ${files.length} 张。`
+              : "无法载入所选图片，可能已被删除或格式不支持（仅支持 PNG、JPG、WebP）。",
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingInitial(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialKeysSignature]);
+
   const currentKey = keys.find((k) => k.id === keyId);
-  const busy = pending || loadingResult !== null;
+  const busy = pending || loadingResult !== null || loadingInitial;
   const hasOutput = pending || Boolean(results.length || assistantText || sources.length);
 
   function makeUpload(file: File, resultIndex: number | null): UploadedImage {
@@ -576,6 +643,11 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
           <p className="mt-4 text-center text-sm text-zinc-600">
             {!currentKey ? <>创作前，请先<Link className="text-violet-700 underline" href={isAdmin ? "/keys" : "/console/keys"}>创建或启用 API Key</Link>。</> :
               isAdmin ? <>请先在<Link className="text-violet-700 underline" href="/providers">供应商与模型</Link>中添加图片模型。</> : "暂无可用的图片模型，请联系管理员开通。"}
+          </p>
+        )}
+        {loadingInitial && (
+          <p role="status" className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-violet-50 px-4 py-3 text-sm text-violet-700">
+            <Loader2 className="size-4 animate-spin" />正在从图片文件夹载入 {initialImageKeys.length} 张图片…
           </p>
         )}
         {error && (

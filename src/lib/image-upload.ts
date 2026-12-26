@@ -87,3 +87,31 @@ export function buildImageEditFormData({
   if (mask) form.set("mask", mask);
   return form;
 }
+
+/** 构造从图片文件夹跳转到图片创作页的链接，按选择顺序保留去重后的图片 key。 */
+export function buildFolderEditHref(baseHref: string, keys: readonly string[], max = MAX_UPLOAD_IMAGES): string {
+  const unique = parseFolderImageRefs(keys, max);
+  if (unique.length === 0) return baseHref;
+  const params = new URLSearchParams();
+  for (const key of unique) params.append("ref", key);
+  return `${baseHref}?${params.toString()}`;
+}
+
+/** 解析 URL 中的 ref 参数列表，去重并保持原始顺序。 */
+export function parseFolderImageRefs(
+  raw: string | readonly string[] | undefined,
+  max = MAX_UPLOAD_IMAGES,
+): string[] {
+  if (!raw) return [];
+  const list = typeof raw === "string" ? [raw] : raw;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of list) {
+    const key = entry.trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+    if (out.length >= max) break;
+  }
+  return out;
+}

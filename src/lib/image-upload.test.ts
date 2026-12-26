@@ -5,7 +5,12 @@ import { buildGeminiImageRequest } from "./gateway/gemini-images";
 import { buildNativeImageRequest } from "./gateway/native-images";
 import { buildOpenRouterEdit } from "./gateway/openrouter-images";
 import { resolveImageOperation } from "./gateway/upstream";
-import { buildImageEditFormData, selectUploadFiles } from "./image-upload";
+import {
+  buildFolderEditHref,
+  buildImageEditFormData,
+  parseFolderImageRefs,
+  selectUploadFiles,
+} from "./image-upload";
 
 function makeFile(name: string, type: string, content = "img") {
   return new File([content], name, { type });
@@ -131,4 +136,19 @@ test("buildImageEditFormData 多图按顺序使用 image[]，并贯通所有上�
   assert.equal(presetForm.get("size"), null);
   assert.equal(presetForm.get("aspect_ratio"), "16:9");
   assert.equal(presetForm.get("resolution"), "2K");
+});
+
+test("buildFolderEditHref 与 parseFolderImageRefs 严格保持选择顺序并去重限流", () => {
+  assert.equal(buildFolderEditHref("/console/images", []), "/console/images");
+  const href = buildFolderEditHref("/console/images", [
+    "images/users/u1/b",
+    "images/users/u1/a",
+    "images/users/u1/b",
+    "images/users/u1/c",
+  ], 2);
+  const parsedUrl = new URL(href, "https://gateway.test");
+  assert.equal(parsedUrl.pathname, "/console/images");
+  assert.deepEqual(parsedUrl.searchParams.getAll("ref"), ["images/users/u1/b", "images/users/u1/a"]);
+  assert.deepEqual(parseFolderImageRefs("  images/users/u1/a  "), ["images/users/u1/a"]);
+  assert.deepEqual(parseFolderImageRefs(["", "k2", "k1", "k2"]), ["k2", "k1"]);
 });
