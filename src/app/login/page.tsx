@@ -159,7 +159,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               RAREWING WORKSPACE
             </div>
             <h2 className="font-display text-3xl font-semibold tracking-tight text-stone-100">
-              进入你的 AI 创作与控制台
+              进入你的 AI 创作工作台
             </h2>
             <p className="max-w-md text-sm leading-relaxed text-stone-400">
               登录后即可管理个人 API Keys、查看可用模型与实时价格、分析 token 费用明细，并直接开启图片、视频、页面、表格与 Agent 创作。

@@ -10,10 +10,10 @@ import { isNanoImageModel } from "./image-sizes";
 import { SESSION_COOKIE, verifySessionToken } from "./session";
 
 /**
- * 内置图片页的数据与钥匙解析。
+ * 内置图片页的数据与钥匙解析（仅限普通用户工作台使用）。
  *
  * 页面用会话鉴权，不用公开的 /v1 端点：浏览器不接触完整 API Key，
- * 由服务端按会话挑一把该用户（管理员可为任意用户）的 Key 代调网关，
+ * 由服务端按会话挑一把该用户的 Key 代调网关，
  * 这样路由、日志与计费仍走同一条链路。
  */
 
@@ -22,7 +22,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export interface PlaygroundKey {
   id: string;
   name: string;
-  /** 管理员看到的归属：用户 / Key 名 */
   label: string;
   keyPrefix: string;
   creditBalance: string;
@@ -39,7 +38,6 @@ export interface ImagePlaygroundModel {
 export interface ImagePlaygroundData {
   models: ImagePlaygroundModel[];
   keys: PlaygroundKey[];
-  isAdmin: boolean;
 }
 
 /** 判定模型在图片工作台中应走哪种协议；不支持生图返回 null */
@@ -78,44 +76,8 @@ async function currentSession() {
   return verifySessionToken((await cookies()).get(SESSION_COOKIE)?.value);
 }
 
-/** 内置图片页：调用方可见的图片模型 + 可用的 Key */
+/** 内置图片页：当前普通用户可见的图片模型 + 可用的 Key */
 export async function getImagePlayground(): Promise<ImagePlaygroundData> {
-  const session = await currentSession();
-  if (!session) return { models: [], keys: [], isAdmin: false };
-
-  if (session.role === "admin") {
-    const [catalog, keyRows] = await Promise.all([
-      loadCatalog(),
-      db
-        .select({
-          id: apiKeys.id,
-          name: apiKeys.name,
-          keyPrefix: apiKeys.keyPrefix,
-          creditBalance: apiKeys.creditBalance,
-          expiresAt: apiKeys.expiresAt,
-          keyEncrypted: apiKeys.keyEncrypted,
-          userName: users.name,
-        })
-        .from(apiKeys)
-        .innerJoin(users, eq(users.id, apiKeys.userId))
-        .where(and(eq(apiKeys.enabled, true), eq(users.enabled, true)))
-        .orderBy(asc(users.name), asc(apiKeys.createdAt)),
-    ]);
-    return {
-      models: collectImageModels(catalog),
-      keys: keyRows
-        .filter((k) => k.keyEncrypted && (!k.expiresAt || k.expiresAt.getTime() > Date.now()))
-        .map((k) => ({
-          id: k.id,
-          name: k.name,
-          label: `${k.userName} / ${k.name}`,
-          keyPrefix: k.keyPrefix,
-          creditBalance: k.creditBalance,
-        })),
-      isAdmin: true,
-    };
-  }
-
   const user = await requireUser();
   const keyIdSub = db.select({ id: apiKeys.id }).from(apiKeys).where(eq(apiKeys.userId, user.id));
   const [catalog, keyRows, tagRows] = await Promise.all([
@@ -161,25 +123,20 @@ export async function getImagePlayground(): Promise<ImagePlaygroundData> {
         keyPrefix: k.keyPrefix,
         creditBalance: k.creditBalance,
       })),
-    isAdmin: false,
   };
 }
 
 export type KeyResolution = { ok: true; key: string } | { ok: false; status: number; error: string };
 
-/** 会话内的调用 Key：普通用户只能选自己的，管理员可选任意用户且仍可用的 Key */
+/** 会话内的调用 Key：仅限普通用户工作台使用，且只能选用自己的 Key */
 export async function resolvePlaygroundKey(keyId: string | null): Promise<KeyResolution> {
   const session = await currentSession();
   if (!session) return { ok: false, status: 401, error: "未登录或会话已过期" };
+  if (session.role !== "user") return { ok: false, status: 403, error: "创作工坊仅对普通用户开放" };
   if (!keyId || !UUID_RE.test(keyId)) return { ok: false, status: 400, error: "请选择调用 Key" };
 
   try {
-    let scope = eq(apiKeys.id, keyId);
-    if (session.role === "user") {
-      const user = await requireUser();
-      scope = and(eq(apiKeys.id, keyId), eq(apiKeys.userId, user.id))!;
-    }
-
+    const user = await requireUser();
     const [row] = await db
       .select({
         encrypted: apiKeys.keyEncrypted,
@@ -189,7 +146,7 @@ export async function resolvePlaygroundKey(keyId: string | null): Promise<KeyRes
       })
       .from(apiKeys)
       .innerJoin(users, eq(users.id, apiKeys.userId))
-      .where(scope)
+      .where(and(eq(apiKeys.id, keyId), eq(apiKeys.userId, user.id)))
       .limit(1);
 
     if (!row) return { ok: false, status: 404, error: "Key 不存在" };

@@ -99,8 +99,8 @@ function ModelCard({ row, offers, providerFiltered, admin, q, provider }: {
 
   const cardClass = "group block h-full rounded-2xl border border-zinc-900/8 bg-white/75 p-5 text-left shadow-[0_2px_10px_rgba(24,24,27,0.025)] transition duration-200 hover:-translate-y-0.5 hover:border-teal-600/25 hover:bg-white hover:shadow-[0_14px_36px_rgba(15,118,110,0.09)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600";
   const href = admin
-    ? { pathname: "/providers/models/detail", query: { model: row.name, ...(provider && { provider }), ...(q && { q }) } }
-    : { pathname: "/console/models/detail", query: { model: row.name, ...(provider && { provider }), ...(q && { q }) } };
+    ? { pathname: "/console/providers/models/detail", query: { model: row.name, ...(provider && { provider }), ...(q && { q }) } }
+    : { pathname: "/workspace/models/detail", query: { model: row.name, ...(provider && { provider }), ...(q && { q }) } };
   return <Link className={cardClass} href={href}>{content}</Link>;
 }
 

@@ -67,7 +67,7 @@ function decodeProvider(value: string | null): string | null {
   }
 }
 
-export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) {
+export function ImagePlayground({ models, keys }: ImagePlaygroundData) {
   const [model, setModel] = useState(models[0]?.name ?? "");
   const [keyId, setKeyId] = useState(keys[0]?.id ?? "");
   const [prompt, setPrompt] = useState("");
@@ -462,8 +462,8 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
 
         {(!currentKey || !activeModel) && (
           <p className="mt-4 text-center text-sm text-zinc-600">
-            {!currentKey ? <>创作前，请先<Link className="text-teal-700 underline" href={isAdmin ? "/keys" : "/console/keys"}>创建或启用 API Key</Link>。</> :
-              isAdmin ? <>请先在<Link className="text-teal-700 underline" href="/providers">供应商与模型</Link>中添加图片模型。</> : "暂无可用的图片模型，请联系管理员开通。"}
+            {!currentKey ? <>创作前，请先<Link className="text-teal-700 underline" href="/workspace/keys">创建或启用 API Key</Link>。</> :
+              "暂无可用的图片模型，请联系管理员开通。"}
           </p>
         )}
         {error && (

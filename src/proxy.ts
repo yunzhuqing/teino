@@ -13,15 +13,15 @@ export async function proxy(request: NextRequest) {
 
   if (adminLoginPath && pathname === adminLoginPath) {
     if (session?.role === "admin") return NextResponse.redirect(new URL(homeFor(session), request.url));
-    // 已登录的普通用户访问时，与其他非控制台路径一样被送回控制台
+    // 已登录的普通用户访问时，与其他非工作台路径一样被送回工作台
     if (!session) return NextResponse.rewrite(new URL(ADMIN_LOGIN_ROUTE, request.url));
   }
 
   if (!session) {
     if (pathname === "/login") return NextResponse.next();
     const url = new URL("/login", request.url);
-    // 只为控制台页面保留回跳地址，避免在登录页 URL 里露出管理端路径
-    if (pathname.startsWith("/console")) url.searchParams.set("next", pathname);
+    // 只为普通用户工作台页面保留回跳地址，避免在登录页 URL 里露出管理控制台路径
+    if (pathname === "/workspace" || pathname.startsWith("/workspace/")) url.searchParams.set("next", pathname);
     return NextResponse.redirect(url);
   }
   if (pathname === "/login" || pathname === ADMIN_LOGIN_ROUTE || !canAccessPath(session, pathname)) {

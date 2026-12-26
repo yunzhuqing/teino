@@ -30,7 +30,7 @@ import { SIDEBAR_COLLAPSED_COOKIE } from "@/lib/sidebar-cookie";
 type NavItem = { href: string; label: string; icon: LucideIcon; soon?: boolean };
 type NavGroup = { title: string; items: NavItem[] };
 
-/** 图片、视频、页面、表格与 Agent 入口在管理端与控制台共用同一套页面，只是路径前缀不同 */
+/** AI 创作能力仅面向普通用户工作台开放 */
 function mediaGroups(prefix: string): NavGroup[] {
   return [
     {
@@ -46,42 +46,41 @@ function mediaGroups(prefix: string): NavGroup[] {
   ];
 }
 
-const NAVS: Record<"admin" | "console", { home: string; subtitle: string; groups: NavGroup[] }> = {
-  admin: {
-    home: "/",
-    subtitle: "管理后台",
-    groups: [
-      {
-        title: "AI 网关",
-        items: [
-          { href: "/", label: "概览", icon: LayoutDashboard },
-          { href: "/providers", label: "供应商与模型", icon: Server },
-          { href: "/users", label: "用户", icon: Users },
-          { href: "/keys", label: "API Keys", icon: KeyRound },
-          { href: "/billing", label: "计费", icon: Coins },
-          { href: "/tags", label: "标签", icon: Tags },
-          { href: "/logs", label: "请求日志", icon: Activity },
-          { href: "/docs", label: "接入文档", icon: BookOpen },
-        ],
-      },
-      ...mediaGroups(""),
-    ],
-  },
+const NAVS: Record<"console" | "workspace", { home: string; subtitle: string; groups: NavGroup[] }> = {
   console: {
     home: "/console",
-    subtitle: "开发者控制台",
+    subtitle: "管理控制台",
     groups: [
       {
-        title: "AI 网关",
+        title: "管理控制台",
         items: [
-          { href: "/console", label: "用量", icon: LayoutDashboard },
+          { href: "/console", label: "概览", icon: LayoutDashboard },
+          { href: "/console/providers", label: "供应商与模型", icon: Server },
+          { href: "/console/users", label: "用户管理", icon: Users },
           { href: "/console/keys", label: "API Keys", icon: KeyRound },
-          { href: "/console/models", label: "模型", icon: Boxes },
-          { href: "/console/logs", label: "请求明细", icon: Activity },
+          { href: "/console/billing", label: "计费", icon: Coins },
+          { href: "/console/tags", label: "标签", icon: Tags },
+          { href: "/console/logs", label: "请求日志", icon: Activity },
           { href: "/console/docs", label: "接入文档", icon: BookOpen },
         ],
       },
-      ...mediaGroups("/console"),
+    ],
+  },
+  workspace: {
+    home: "/workspace",
+    subtitle: "创作工作台",
+    groups: [
+      {
+        title: "工作台",
+        items: [
+          { href: "/workspace", label: "用量", icon: LayoutDashboard },
+          { href: "/workspace/keys", label: "API Keys", icon: KeyRound },
+          { href: "/workspace/models", label: "模型", icon: Boxes },
+          { href: "/workspace/logs", label: "请求明细", icon: Activity },
+          { href: "/workspace/docs", label: "接入文档", icon: BookOpen },
+        ],
+      },
+      ...mediaGroups("/workspace"),
     ],
   },
 };
@@ -348,7 +347,7 @@ function PendingSweep() {
   return <span aria-hidden className={`nav-sweep -z-10 ${pending ? "is-pending" : ""}`} />;
 }
 
-export function MobileNav({ variant = "admin" }: { variant?: NavVariant }) {
+export function MobileNav({ variant = "console" }: { variant?: NavVariant }) {
   const pathname = usePathname();
   const nav = NAVS[variant];
   return (

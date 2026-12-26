@@ -24,6 +24,16 @@ export async function requireAdmin(): Promise<void> {
   if (session?.role !== "admin") throw new UnauthorizedError();
 }
 
+/** 管理控制台布局用：非管理员会话时清理会话回到登录页 */
+export async function requireAdminPage(): Promise<void> {
+  try {
+    await requireAdmin();
+  } catch (err) {
+    if (err instanceof UnauthorizedError) redirect("/api/session/end");
+    throw err;
+  }
+}
+
 export interface CurrentUser {
   id: string;
   name: string;
@@ -31,7 +41,7 @@ export interface CurrentUser {
 }
 
 /**
- * 用户控制台的鉴权入口：每次都回库确认用户仍存在且启用，
+ * 用户工作台的鉴权入口：每次都回库确认用户仍存在且启用，
  * 这样停用 / 删除用户后其已签发的会话立即失效。
  */
 export const requireUser = cache(async (): Promise<CurrentUser> => {
@@ -47,8 +57,8 @@ export const requireUser = cache(async (): Promise<CurrentUser> => {
 });
 
 /**
- * 控制台页面用：会话失效时跳到清理会话的路由。
- * 不能直接跳 /login —— Cookie 签名仍有效，Proxy 会把人再送回 /console，形成循环。
+ * 工作台页面用：会话失效时跳到清理会话的路由。
+ * 不能直接跳 /login —— Cookie 签名仍有效，Proxy 会把人再送回 /workspace，形成循环。
  */
 export async function requireUserPage(): Promise<CurrentUser> {
   try {

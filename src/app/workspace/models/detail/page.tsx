@@ -35,7 +35,7 @@ export default async function ModelDetailPage({ searchParams }: { searchParams: 
 
   return (
     <div className="mx-auto max-w-6xl">
-      <Link href={{ pathname: "/console/models", query: { ...(provider && { provider }), ...(q && { q }) } }} className="mb-5 inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-500 transition hover:bg-white/70 hover:text-teal-700">
+      <Link href={{ pathname: "/workspace/models", query: { ...(provider && { provider }), ...(q && { q }) } }} className="mb-5 inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-500 transition hover:bg-white/70 hover:text-teal-700">
         <ArrowLeft className="size-4" />返回模型广场
       </Link>
 

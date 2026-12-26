@@ -5,23 +5,23 @@ AI 网关，基于 Next.js 16 (App Router) + TypeScript + Drizzle ORM + Neon Pos
 - **供应商**：Base URL、加密存储的 API Key、支持的 API 类型（OpenAI Chat Completions / OpenAI Responses / Anthropic Messages）、附加请求头
 - **模型**：挂在供应商下，带对外模型名、上游模型名映射、**上游协议**、**优先级**和**流量权重**
 - **协议转换**：请求协议与模型的上游协议不同时，经中间格式自动互转（含流式与工具调用）
-- **图片生成 / 编辑**：兼容 OpenAI Images 协议（`/v1/images/generations`、`/v1/images/edits`），可转发到原生 Images 或 Gemini `generateContent` 上游；管理端与控制台内置可视化工作台
+- **图片生成 / 编辑**：兼容 OpenAI Images 协议（`/v1/images/generations`、`/v1/images/edits`），可转发到原生 Images 或 Gemini `generateContent` 上游；普通用户工作台（`/workspace/images`）内置可视化创作工坊
 - **用户 / API Key**：Key 以 SHA-256 哈希鉴权，完整密钥加密保存以支持列表复制；历史 Key 无法还原；支持启用/停用与过期时间
 - **标签**：可以打在供应商、模型、用户、API Key 上，用于路由
 - **路由**：先按标签过滤，再按优先级分层，层内按权重加权随机，失败时自动故障转移
 - **计费**：模型可选真实货币或积分，并可选择按 token 或按张（图片）计价；余额预检、成功请求结算、积分流水与价格快照
 - **日志**：记录请求域名（含端口，不含路径和查询参数）、状态码、尝试次数、延迟、token 用量（支持流式）与图片张数。仅管理员可见客户端 IP（Cloudflare `CF-Connecting-IP`）、来源域名（从 `Origin` 或 `Referer` 提取，不保存完整 URL）和 User-Agent（最多 512 个字符）。缺失字段显示为 `—`，不用于鉴权。
-- **用户控制台**（`/console`）：管理员给用户设置邮箱 + 登录密码后，用户可自助创建 / 停用 / 删除自己的 Key，查看可用模型与价格、按 Key 与模型统计的费用和 token，以及按 Key / 模型 / 日期筛选的请求明细
-- **界面**：深色玻璃磨砂风格（backdrop-blur + 动态光斑背景）
+- **用户工作台**（`/workspace`）：管理员在管理控制台（`/console/users`）给用户设置邮箱 + 登录密码后，普通用户可自助创建 / 停用 / 删除自己的 Key，查看可用模型与价格、按 Key 与模型统计的费用和 token、按 Key / 模型 / 日期筛选请求明细，并使用 AI 创作工坊（图片、视频、页面、表格、Agent）
+- **界面**：暖矿石象牙玻璃磨砂风格与黑曜石冰晶蝶翼登录舞台
 
 ## 角色
 
 | 角色 | 登录方式 | 可访问 |
 | --- | --- | --- |
-| 管理员 | 访问 `ADMIN_LOGIN_PATH` 配置的不公开路径 + `ADMIN_PASSWORD` | 除 `/console` 外的全部管理页面 |
-| 普通用户 | `/login`，邮箱 / 密码（在「用户」页设置） | 仅 `/console/*`，所有数据按会话中的用户 id 过滤 |
+| 管理员（Console） | 访问 `ADMIN_LOGIN_PATH` 配置的不公开路径 + `ADMIN_PASSWORD` | 仅 `/console/*`（概览、供应商与模型、用户管理、API Keys、计费、标签、请求日志、接入文档；不含 AI 创作工坊） |
+| 普通用户（Workspace） | `/login`，邮箱 / 密码（在「用户管理」页设置） | 仅 `/workspace/*`（工作台与用量、API Keys、模型广场、请求明细、接入文档与 AI 创作工坊），所有数据按会话中的用户 id 过滤 |
 
-- `/login` 只有用户登录，页面上没有任何管理员入口；管理员登录页的真实路由 `/admin-login` 不能直接访问，未登录时访问其他管理页面也只会被送到 `/login`
+- `/login` 只有用户登录，页面上没有任何管理员入口；管理员登录页的真实路由 `/admin-login` 不能直接访问，未登录时访问其他页面也只会被送到 `/login`
 - 未配置 `ADMIN_LOGIN_PATH`（或少于 12 位）时管理员登录关闭
 
 - 用户不能给 Key 打标签或充值，这两项会影响路由范围和余额，仍由管理员操作；还有积分余额的 Key 不允许用户删除

@@ -56,7 +56,7 @@ const STUDIOS: readonly StudioItem[] = [
   },
 ];
 
-export function StudioLaunchpad({ prefix = "", staggerStart = 1 }: { prefix?: "" | "/console"; staggerStart?: number }) {
+export function StudioLaunchpad({ prefix = "/workspace", staggerStart = 1 }: { prefix?: "/workspace"; staggerStart?: number }) {
   return (
     <section className="glass animate-rise p-6" style={{ "--stagger": staggerStart } as CSSProperties}>
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">

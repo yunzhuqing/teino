@@ -76,15 +76,16 @@ export function checkPassword(input: string): boolean {
   return safeEqual(input, expected);
 }
 
-/** 登录后的落地页 */
+/** 登录后的落地页：管理员进入管理控制台 /console，普通用户进入工作台 /workspace */
 export function homeFor(session: Session): string {
-  return session.role === "admin" ? "/" : "/console";
+  return session.role === "admin" ? "/console" : "/workspace";
 }
 
-/** 普通用户只能访问 /console 下的页面；管理员不进入用户控制台 */
+/** 管理员仅可访问 /console 下页面；普通用户仅可访问 /workspace 下页面 */
 export function canAccessPath(session: Session, pathname: string): boolean {
   const isConsole = pathname === "/console" || pathname.startsWith("/console/");
-  return session.role === "admin" ? !isConsole : isConsole;
+  const isWorkspace = pathname === "/workspace" || pathname.startsWith("/workspace/");
+  return session.role === "admin" ? isConsole : isWorkspace;
 }
 
 /** 管理员登录页的真实路由；外部只能经 ADMIN_LOGIN_PATH 改写进来，直接访问按不存在的页面处理 */

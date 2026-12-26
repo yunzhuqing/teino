@@ -1,15 +1,8 @@
-import Link from "next/link";
-import { Activity, ChevronLeft, ChevronRight } from "lucide-react";
-import { BillingDetail } from "@/components/billing-detail";
+import { Activity } from "lucide-react";
 import { EmptyState, formatCreditAmount, formatDate, formatMoney, formatNumber, PageHeader, Pill } from "@/components/ui";
-import { getMyKeys, getMyLogModels, getMyLogs, LOGS_PAGE_SIZE } from "@/lib/console";
-import { parseDateRange } from "@/lib/date-range";
 import { API_TYPE_LABELS } from "@/lib/gateway/upstream";
-import { buildQuery, FilterBar, FilterSelect, firstParam } from "../filters";
-
-type SearchParams = Promise<Record<string, string | string[] | undefined>>;
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { getRecentLogs } from "@/lib/stats";
+import { BillingDetail } from "@/components/billing-detail";
 
 function statusClass(status: number) {
   if (status >= 200 && status < 400) return "bg-emerald-500/15 text-emerald-700";
@@ -17,31 +10,14 @@ function statusClass(status: number) {
   return "bg-rose-500/15 text-rose-700";
 }
 
-export default async function MyLogsPage({ searchParams }: { searchParams: SearchParams }) {
-  const sp = await searchParams;
-  const range = parseDateRange({ from: firstParam(sp.from), to: firstParam(sp.to) }, 7);
-  const keyParam = firstParam(sp.key);
-  // 非法 id 直接忽略，否则 Postgres 会因 uuid 类型转换报错
-  const apiKeyId = keyParam && UUID_RE.test(keyParam) ? keyParam : undefined;
-  const model = firstParam(sp.model)?.trim() || undefined;
-  const page = Math.max(1, Math.floor(Number(firstParam(sp.page)) || 1));
-
-  const [keys, modelNames, { rows, hasMore }] = await Promise.all([getMyKeys(), getMyLogModels(range), getMyLogs({ apiKeyId, model, range, page })]);
-  // 筛选值不在选项里（如区间改了）时也保留，避免下拉框默默回到「全部」
-  const modelOptions = model && !modelNames.includes(model) ? [model, ...modelNames] : modelNames;
-  const filters = { from: range.from, to: range.to, key: apiKeyId, model };
-
+export default async function LogsPage() {
+  const logs = await getRecentLogs(200);
   return (
     <>
-      <PageHeader title="请求明细" description="每次调用的状态、token 用量与计费结果（日期按北京时间）" />
-      <FilterBar action="/console/logs" range={range} resetHref="/console/logs">
-        <FilterSelect id="f-key" name="key" label="API Key" value={apiKeyId} allLabel="全部 Key" options={keys.map((k) => ({ value: k.id, label: k.name }))} />
-        <FilterSelect id="f-model" name="model" label="模型" value={model} allLabel="全部模型" options={modelOptions.map((m) => ({ value: m, label: m }))} />
-      </FilterBar>
-
+      <PageHeader title="请求日志" description="最近 200 条网关请求（含故障转移尝试次数、token 用量与计费结果）" />
       <section className="glass overflow-hidden">
-        {rows.length === 0 ? (
-          <EmptyState icon={<Activity className="size-5" />} title="没有符合条件的请求" hint={page > 1 ? "已经是最后一页了。" : "试试放宽时间范围或筛选条件。"} />
+        {logs.length === 0 ? (
+          <EmptyState icon={<Activity className="size-5" />} title="暂无请求记录" />
         ) : (
           <div className="overflow-x-auto">
             <table className="table">
@@ -52,7 +28,12 @@ export default async function MyLogsPage({ searchParams }: { searchParams: Searc
                   <th>模型</th>
                   <th>接口</th>
                   <th>请求域名</th>
-                  <th>API Key</th>
+                  <th className="whitespace-nowrap">客户端 IP</th>
+                  <th className="whitespace-nowrap">来源域名</th>
+                  <th className="whitespace-nowrap">User-Agent</th>
+                  <th>供应商</th>
+                  <th>调用方</th>
+                  <th className="text-right">尝试</th>
                   <th className="text-right">延迟</th>
                   <th className="text-right">Tokens / 图片</th>
                   <th className="text-right">缓存 命中/创建</th>
@@ -61,24 +42,38 @@ export default async function MyLogsPage({ searchParams }: { searchParams: Searc
                 </tr>
               </thead>
               <tbody>
-                {rows.map((l) => (
-                  <tr key={l.id}>
+                {logs.map((l) => (
+                  <tr key={l.id} title={l.error ?? undefined}>
                     <td className="text-xs whitespace-nowrap text-zinc-500">{formatDate(l.createdAt)}</td>
                     <td>
-                      <span title={l.error ?? undefined} className={`rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums ${statusClass(l.status)}`}>
-                        {l.status}
-                      </span>
-                      {l.error ? <div className="mt-1 max-w-56 truncate text-[11px] text-rose-600" title={l.error}>{l.error}</div> : null}
+                      <span className={`rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums ${statusClass(l.status)}`}>{l.status}</span>
                     </td>
                     <td className="font-mono text-xs">
                       {l.model}
                       {l.stream ? <Pill className="ml-1.5">stream</Pill> : null}
                     </td>
-                    <td className="text-xs whitespace-nowrap text-zinc-500">{API_TYPE_LABELS[l.apiType]}</td>
+                    <td className="text-xs whitespace-nowrap text-zinc-500">
+                      {API_TYPE_LABELS[l.apiType]}
+                      {l.upstreamApiType ? <span className="text-sky-600"> → {API_TYPE_LABELS[l.upstreamApiType]}</span> : null}
+                    </td>
                     <td className="max-w-56 truncate font-mono text-xs text-zinc-500" title={l.originalHost ?? undefined}>
                       {l.originalHost ?? "—"}
                     </td>
-                    <td className="text-xs text-zinc-600">{l.keyName ?? <span className="text-zinc-400">已删除</span>}</td>
+                    <td className="max-w-56 truncate font-mono text-xs text-zinc-700" title={l.clientIp ?? undefined}>
+                      {l.clientIp ?? "—"}
+                    </td>
+                    <td className="max-w-48 truncate font-mono text-xs text-zinc-500" title={l.sourceHost ?? undefined}>
+                      {l.sourceHost ?? "—"}
+                    </td>
+                    <td className="max-w-56 truncate text-xs text-zinc-500" title={l.userAgent ?? undefined}>
+                      {l.userAgent ?? "—"}
+                    </td>
+                    <td className="text-zinc-700">{l.providerName ?? "—"}</td>
+                    <td className="text-xs text-zinc-500">
+                      {l.userName ?? "—"}
+                      {l.keyName ? <span className="text-zinc-400"> / {l.keyName}</span> : null}
+                    </td>
+                    <td className={`text-right tabular-nums ${l.attempts > 1 ? "text-amber-600" : "text-zinc-500"}`}>{l.attempts}</td>
                     <td className="text-right tabular-nums text-zinc-700">{formatNumber(l.latencyMs)} ms</td>
                     <td className="text-right text-xs tabular-nums text-zinc-500">
                       {l.imageCount > 0 && (l.inputTokens || l.outputTokens)
@@ -101,11 +96,12 @@ export default async function MyLogsPage({ searchParams }: { searchParams: Searc
                         <div className="flex flex-col items-end">
                           <span>{formatMoney(l.costOriginal, l.currency)}</span>
                           <div className="mt-0.5 flex items-center gap-1.5 text-[10px]">
+                            {/* 非 1 倍或命中非兜底时段时标出来，便于一眼看出计价规则 */}
                             {l.period && l.period !== "all" ? <span className="text-sky-600">{l.period}</span> : null}
                             {l.multiplier && Number(l.multiplier) !== 1 ? <span className="text-amber-600">×{l.multiplier}</span> : null}
                             <BillingDetail
                               model={l.model}
-                              providerName={null}
+                              providerName={l.providerName}
                               currency={l.currency}
                               costOriginal={l.costOriginal}
                               creditsCharged={l.creditsCharged}
@@ -130,27 +126,6 @@ export default async function MyLogsPage({ searchParams }: { searchParams: Searc
             </table>
           </div>
         )}
-        {page > 1 || hasMore ? (
-          <div className="flex items-center justify-between border-t border-zinc-900/10 px-4 py-3 text-xs text-zinc-500">
-            <span>
-              第 {page} 页 · 每页 {LOGS_PAGE_SIZE} 条
-            </span>
-            <div className="flex gap-2">
-              {page > 1 ? (
-                <Link href={`/console/logs${buildQuery({ ...filters, page: page - 1 })}`} className="btn-ghost px-3 py-1.5 text-xs">
-                  <ChevronLeft className="size-3.5" />
-                  上一页
-                </Link>
-              ) : null}
-              {hasMore ? (
-                <Link href={`/console/logs${buildQuery({ ...filters, page: page + 1 })}`} className="btn-ghost px-3 py-1.5 text-xs">
-                  下一页
-                  <ChevronRight className="size-3.5" />
-                </Link>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
       </section>
     </>
   );

@@ -63,7 +63,7 @@ export default async function AdminModelDetailPage({ searchParams }: { searchPar
 
   return (
     <div className="mx-auto max-w-6xl">
-      <Link href={{ pathname: "/providers", query: { view: "models", ...(selectedProvider && { provider: selectedProvider }), ...(q && { q }) } }} className="mb-5 inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-500 transition hover:bg-white/70 hover:text-teal-700">
+      <Link href={{ pathname: "/console/providers", query: { view: "models", ...(selectedProvider && { provider: selectedProvider }), ...(q && { q }) } }} className="mb-5 inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-500 transition hover:bg-white/70 hover:text-teal-700">
         <ArrowLeft className="size-4" />返回模型列表
       </Link>
       <section className="relative isolate mb-6 overflow-hidden rounded-3xl border border-teal-900/8 bg-gradient-to-br from-white via-teal-50/70 to-amber-50/60 p-6 shadow-[0_12px_40px_rgba(15,118,110,0.06)] sm:p-8">
