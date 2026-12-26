@@ -80,11 +80,14 @@ const NAVS: Record<"console" | "workspace", { home: string; subtitle: string; gr
     home: "/workspace",
     subtitle: "创作工作台",
     groups: [
+      {
+        title: "概览",
+        items: [{ href: "/workspace", label: "仪表盘", icon: LayoutDashboard }],
+      },
       ...mediaGroups("/workspace"),
       {
         title: "AI 网关",
         items: [
-          { href: "/workspace", label: "用量", icon: LayoutDashboard },
           { href: "/workspace/keys", label: "API Keys", icon: KeyRound },
           { href: "/workspace/models", label: "模型", icon: Boxes },
           { href: "/workspace/logs", label: "请求明细", icon: Activity },
