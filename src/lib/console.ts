@@ -8,6 +8,13 @@ import { summarizePricing } from "./model-pricing";
 import { loadCatalog, visibleEntries } from "./gateway/catalog";
 import type { DateRange } from "./date-range";
 import { sanitizeError } from "./gateway/sanitize";
+import { DEFAULT_TIMEZONE } from "./timezone";
+import {
+  buildCreditSummary,
+  buildProductBreakdown,
+  fillDailyRequestSeries,
+  type ProductCategoryId,
+} from "./workspace-analytics";
 
 /**
  * 用户控制台的数据读取。所有查询都以 requireUser() 返回的用户 id 限定范围，
@@ -97,12 +104,25 @@ function mergeUsage<K>(rows: UsageRow<K>[], currencyRows: CurrencyRow[]): Map<K,
   return new Map([...map].map(([k, { costScaled, ...b }]) => [k, { ...b, cost: formatAmount(costScaled) }]));
 }
 
-/** 用量与费用：总计、按 Key、按模型 */
+/** 按请求协议与多模态产出归类到产品线：图片、视频、OpenAI / Claude / Gemini 网关 */
+const productCategoryExpr = sql<ProductCategoryId>`case
+  when ${requestLogs.apiType} = 'openai_images' or ${requestLogs.imageCount} > 0
+    or coalesce((${requestLogs.usageDetail}->'metrics'->>'output_images')::numeric, 0) > 0 then 'image'
+  when coalesce((${requestLogs.usageDetail}->'metrics'->>'output_videos')::numeric, 0) > 0
+    or coalesce((${requestLogs.usageDetail}->'metrics'->>'output_video_sec')::numeric, 0) > 0 then 'video'
+  when ${requestLogs.apiType} = 'anthropic_messages' then 'anthropic'
+  when ${requestLogs.apiType} = 'gemini_generate_content' then 'gemini'
+  else 'openai'
+end`;
+
+const localDayExpr = sql<string>`to_char(${requestLogs.createdAt} AT TIME ZONE ${sql.raw(`'${DEFAULT_TIMEZONE}'`)}, 'YYYY-MM-DD')`;
+
+/** 用量与费用：总计、积分概览、按产品、按日趋势、按 Key、按模型 */
 export async function getMyUsage(range: DateRange) {
   const user = await requireUserPage();
   const where = and(eq(requestLogs.userId, user.id), gte(requestLogs.createdAt, range.start), lt(requestLogs.createdAt, range.end));
 
-  const [byKeyRows, byModelRows, keys, currencyRows] = await Promise.all([
+  const [byKeyRows, byModelRows, byProductRows, byDayRows, lifetimeUsedRows, keys, currencyRows] = await Promise.all([
     db
       .select({ ...usageColumns, key: requestLogs.apiKeyId })
       .from(requestLogs)
@@ -114,6 +134,20 @@ export async function getMyUsage(range: DateRange) {
       .where(where)
       .groupBy(requestLogs.model, requestLogs.currency),
     db
+      .select({ ...usageColumns, key: productCategoryExpr })
+      .from(requestLogs)
+      .where(where)
+      .groupBy(productCategoryExpr, requestLogs.currency),
+    db
+      .select({ ...usageColumns, key: localDayExpr })
+      .from(requestLogs)
+      .where(where)
+      .groupBy(localDayExpr, requestLogs.currency),
+    db
+      .select({ used: sum(requestLogs.creditsCharged).mapWith(Number) })
+      .from(requestLogs)
+      .where(eq(requestLogs.userId, user.id)),
+    db
       .select({ id: apiKeys.id, name: apiKeys.name, keyPrefix: apiKeys.keyPrefix, creditBalance: apiKeys.creditBalance })
       .from(apiKeys)
       .where(eq(apiKeys.userId, user.id))
@@ -123,10 +157,18 @@ export async function getMyUsage(range: DateRange) {
 
   const byKey = mergeUsage(byKeyRows, currencyRows);
   const byModel = mergeUsage(byModelRows, currencyRows);
+  const byProduct = mergeUsage(byProductRows, currencyRows);
+  const byDay = mergeUsage(byDayRows, currencyRows);
   const total = mergeUsage(
     byKeyRows.map((r) => ({ ...r, key: "all" })),
     currencyRows,
   ).get("all") ?? zeroUsage();
+
+  const balance = keys.reduce((s, k) => s + Number(k.creditBalance), 0);
+  const lifetimeUsed = Math.max(lifetimeUsedRows[0]?.used ?? 0, total.credits);
+  const credits = buildCreditSummary({ left: balance, used: lifetimeUsed, periodUsed: total.credits });
+  const products = buildProductBreakdown(byProduct);
+  const daily = fillDailyRequestSeries(range.from, range.to, byDay);
 
   const keyById = new Map(keys.map((k) => [k.id, k]));
   const sortByCost = <T extends { usage: UsageBucket }>(a: T, b: T) => Number(b.usage.cost) - Number(a.usage.cost) || b.usage.requests - a.usage.requests;
@@ -134,7 +176,10 @@ export async function getMyUsage(range: DateRange) {
   return {
     baseCurrency: currencyRows.find((c) => c.isBase)?.code ?? null,
     total,
-    balance: keys.reduce((s, k) => s + Number(k.creditBalance), 0),
+    balance,
+    credits,
+    products,
+    daily,
     keys: [
       // 有余额但区间内无调用的 Key 也列出来，方便对照余额
       ...keys.map((k) => ({ id: k.id as string | null, name: k.name, keyPrefix: k.keyPrefix, creditBalance: k.creditBalance as string | null, usage: byKey.get(k.id) ?? zeroUsage() })),

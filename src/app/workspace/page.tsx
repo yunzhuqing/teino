@@ -1,150 +1,204 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { Activity, ArrowUpRight, BarChart3, Coins, KeyRound, Wallet, Zap } from "lucide-react";
+import { Activity, ArrowUpRight, Coins, KeyRound, Wallet, Zap } from "lucide-react";
 import { AnimatedCounter, SuccessRateRing } from "@/components/home-motion";
 import { StudioLaunchpad } from "@/components/studio-launchpad";
 import { EmptyState, formatCreditAmount, formatMoney, formatNumber, PageHeader } from "@/components/ui";
+import {
+  CreditGaugeChart,
+  CreditStatusPill,
+  DailyRequestsChart,
+  ProductConsumeChart,
+} from "@/components/workspace-charts";
 import { getMyUsage, type UsageBucket } from "@/lib/console";
-import { parseDateRange } from "@/lib/date-range";
+import { localDate, parseDateRange } from "@/lib/date-range";
+import { summarizeDailySeries } from "@/lib/workspace-analytics";
 import { buildQuery, FilterBar, firstParam } from "./filters";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
+const QUICK_RANGES = [7, 14, 30, 90] as const;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function presetDates(days: number, now: Date): { from: string; to: string } {
+  const to = localDate(now);
+  const endMs = Date.parse(`${to}T00:00:00Z`);
+  const from = new Date(endMs - (days - 1) * DAY_MS).toISOString().slice(0, 10);
+  return { from, to };
+}
+
 export default async function UsagePage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
-  const range = parseDateRange({ from: firstParam(sp.from), to: firstParam(sp.to) }, 30);
+  const now = new Date();
+  const range = parseDateRange({ from: firstParam(sp.from), to: firstParam(sp.to) }, 30, now);
   const usage = await getMyUsage(range);
-  const { total, baseCurrency } = usage;
+  const { total, baseCurrency, credits, products, daily } = usage;
   const successRate = total.requests ? Math.round((total.success / total.requests) * 1000) / 10 : null;
+  const dailySummary = summarizeDailySeries(daily);
   const rangeQuery = { from: range.from, to: range.to };
 
-  const secondaryMetrics = [
-    { label: "扣除积分", value: formatCreditAmount(total.credits), icon: Coins, tone: "text-amber-700 bg-amber-600/12" },
-    { label: "Tokens（入 / 出）", value: `${formatNumber(total.inputTokens)} / ${formatNumber(total.outputTokens)}`, icon: BarChart3, tone: "text-teal-700 bg-teal-700/10" },
-    { label: "缓存（命中 / 创建）", value: `${formatNumber(total.cacheReadTokens)} / ${formatNumber(total.cacheWriteTokens)}`, icon: BarChart3, tone: "text-sky-700 bg-sky-700/10" },
-    { label: "Key 余额合计（积分）", value: formatCreditAmount(usage.balance), icon: Wallet, tone: "text-emerald-700 bg-emerald-700/10", href: "/workspace/keys" },
-  ];
-
   return (
-    <>
-      <PageHeader title="工作台与用量" description="进入 AI 创作工坊，或查看按 API Key 与模型统计的费用和 token 用量（日期按北京时间）" />
-      <div className="mb-6">
-        <StudioLaunchpad prefix="/workspace" staggerStart={0} />
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="工作台概览"
+        description="实时掌握积分额度、各产品消耗分布与每日请求趋势（按北京时间统计）"
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <CreditStatusPill left={credits.left} total={credits.total} />
+            <div className="inline-flex rounded-xl border border-stone-900/10 bg-white/75 p-0.5 text-xs" role="navigation" aria-label="快捷时间范围">
+              {QUICK_RANGES.map((days) => {
+                const preset = presetDates(days, now);
+                const active = range.from === preset.from && range.to === preset.to;
+                return (
+                  <Link
+                    key={days}
+                    href={`/workspace${buildQuery(preset)}`}
+                    className={`rounded-lg px-2.5 py-1.5 font-medium transition ${
+                      active
+                        ? "bg-teal-700 text-white shadow-xs"
+                        : "text-stone-600 hover:text-stone-950"
+                    }`}
+                  >
+                    近 {days} 天
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        }
+      />
+
+      {/* 自定义日期筛选 */}
       <FilterBar action="/workspace" range={range} resetHref="/workspace" />
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="glass animate-rise relative overflow-hidden p-5" style={{ "--stagger": 0 } as CSSProperties}>
-          <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-amber-600/80 via-orange-500/45 to-transparent" />
+      {/* 顶部四项核心 KPI */}
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="核心概览指标">
+        <Link
+          href="/workspace/keys"
+          className="glass group animate-rise relative block overflow-hidden p-5 transition duration-200 hover:-translate-y-0.5 hover:border-teal-700/25 hover:bg-white/90"
+          style={{ "--stagger": 0 } as CSSProperties}
+        >
+          <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-600/85 via-teal-500/50 to-transparent" />
           <div className="flex items-center justify-between text-xs font-medium text-stone-500">
-            <span>费用{baseCurrency ? `（${baseCurrency}）` : ""}</span>
-            <span className="flex size-8 items-center justify-center rounded-xl bg-amber-600/12 text-amber-700">
-              <Coins className="size-4" />
+            <span>剩余积分</span>
+            <span className="flex size-8 items-center justify-center rounded-xl bg-emerald-700/10 text-emerald-700">
+              <Wallet className="size-4" aria-hidden="true" />
             </span>
           </div>
-          <div className="mt-3 font-display text-3xl font-semibold tracking-tight text-stone-950 tabular-nums">
-            {formatMoney(total.cost, baseCurrency)}
+          <div className="mt-3 flex items-baseline justify-between gap-2">
+            <span className={`font-display text-3xl font-semibold tracking-tight tabular-nums ${credits.left < 0 ? "text-rose-600" : "text-stone-950"}`}>
+              {formatCreditAmount(credits.left)}
+            </span>
+            <ArrowUpRight className="size-4 text-teal-700 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" />
           </div>
-        </div>
+          <p className="mt-1.5 text-xs text-stone-500 tabular-nums">
+            总计 {formatCreditAmount(credits.total)} · 已消耗 {formatCreditAmount(credits.used)}
+          </p>
+        </Link>
 
         <div className="glass animate-rise relative overflow-hidden p-5" style={{ "--stagger": 1 } as CSSProperties}>
-          <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-teal-600/80 via-teal-400/45 to-transparent" />
+          <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-teal-600/85 via-teal-400/50 to-transparent" />
           <div className="flex items-center justify-between text-xs font-medium text-stone-500">
-            <span>请求数</span>
+            <span>周期请求数</span>
             <span className="flex size-8 items-center justify-center rounded-xl bg-teal-700/10 text-teal-700">
-              <Activity className="size-4" />
+              <Activity className="size-4" aria-hidden="true" />
             </span>
           </div>
           <div className="mt-3 font-display text-3xl font-semibold tracking-tight text-stone-950">
             <AnimatedCounter value={total.requests} compact />
           </div>
+          <p className="mt-1.5 text-xs text-stone-500 tabular-nums">
+            日均 {dailySummary.avgPerDay.toLocaleString("en-US", { maximumFractionDigits: 1 })} 次 · 活跃 {dailySummary.activeDays} 天
+          </p>
         </div>
 
         <div className="glass animate-rise relative overflow-hidden p-5" style={{ "--stagger": 2 } as CSSProperties}>
-          <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-600/80 via-teal-400/45 to-transparent" />
+          <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-sky-600/80 via-teal-400/45 to-transparent" />
           <div className="flex items-start justify-between gap-3">
             <div>
-              <div className="text-xs font-medium text-stone-500">成功率</div>
+              <div className="text-xs font-medium text-stone-500">路由成功率</div>
               <div className="mt-3 font-display text-3xl font-semibold tracking-tight text-stone-950 tabular-nums">
                 {successRate == null ? "—" : <AnimatedCounter value={successRate} decimals={1} suffix="%" />}
               </div>
+              <p className="mt-1.5 text-xs text-stone-500 tabular-nums">
+                成功 {formatNumber(total.success)} / 失败 {formatNumber(Math.max(0, total.requests - total.success))}
+              </p>
             </div>
             <SuccessRateRing rate={successRate} />
           </div>
         </div>
+
+        <div className="glass animate-rise relative overflow-hidden p-5" style={{ "--stagger": 3 } as CSSProperties}>
+          <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-amber-600/85 via-orange-500/45 to-transparent" />
+          <div className="flex items-center justify-between text-xs font-medium text-stone-500">
+            <span>周期费用{baseCurrency ? `（${baseCurrency}）` : ""}</span>
+            <span className="flex size-8 items-center justify-center rounded-xl bg-amber-600/12 text-amber-700">
+              <Coins className="size-4" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="mt-3 font-display text-3xl font-semibold tracking-tight text-stone-950 tabular-nums">
+            {formatMoney(total.cost, baseCurrency)}
+          </div>
+          <p className="mt-1.5 truncate text-xs text-stone-500 tabular-nums" title={`Tokens 入 ${formatNumber(total.inputTokens)} / 出 ${formatNumber(total.outputTokens)} · 缓存命中 ${formatNumber(total.cacheReadTokens)}`}>
+            Tokens {formatNumber(total.inputTokens)} / {formatNumber(total.outputTokens)} · 缓存 {formatNumber(total.cacheReadTokens)}
+          </p>
+        </div>
+      </section>
+
+      {/* 核心数据可视化 Bento 网格：图表 1（积分仪表盘）+ 图表 2（产品消耗环形+排行条） */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-5">
+          <CreditGaugeChart credits={credits} stagger={4} />
+        </div>
+        <div className="lg:col-span-7">
+          <ProductConsumeChart products={products} baseCurrency={baseCurrency} stagger={5} />
+        </div>
       </div>
 
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {secondaryMetrics.map(({ label, value, icon: Icon, tone, href }, idx) => {
-          const body = (
-            <>
-              <div className="flex items-center justify-between text-xs text-stone-500">
-                <span>{label}</span>
-                <span className={`flex size-7 items-center justify-center rounded-lg ${tone}`}>
-                  <Icon className="size-3.5" />
-                </span>
-              </div>
-              <div className="mt-2.5 flex items-baseline justify-between gap-2">
-                <span className="font-mono text-lg font-semibold tracking-tight text-stone-900 tabular-nums">{value}</span>
-                {href ? (
-                  <ArrowUpRight className="size-4 text-teal-700 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
-                ) : null}
-              </div>
-            </>
-          );
-          const style = { "--stagger": idx + 3 } as CSSProperties;
-          return href ? (
-            <Link
-              key={label}
-              href={href}
-              style={style}
-              className="glass group animate-rise block p-4 transition duration-200 hover:-translate-y-0.5 hover:border-teal-700/25 hover:bg-white/90"
-            >
-              {body}
-            </Link>
-          ) : (
-            <div key={label} style={style} className="glass animate-rise p-4">
-              {body}
-            </div>
-          );
-        })}
+      {/* 图表 3：每日请求量趋势图（面积折线 / 堆叠柱状双视图） */}
+      <DailyRequestsChart daily={daily} baseCurrency={baseCurrency} stagger={6} />
+
+      {/* AI 创作工坊快捷入口 */}
+      <StudioLaunchpad prefix="/workspace" staggerStart={7} />
+
+      {/* 细项明细表：按 API Key 与按模型 */}
+      <div className="space-y-5">
+        <UsageTable
+          title="按 API Key"
+          empty="还没有 API Key"
+          icon={<KeyRound className="size-5" />}
+          baseCurrency={baseCurrency}
+          totalCost={total.cost}
+          rows={usage.keys.map((k) => ({
+            key: k.id ?? "deleted",
+            label: (
+              <>
+                <div className="font-medium text-stone-900">{k.name}</div>
+                {k.keyPrefix ? <div className="font-mono text-xs text-stone-500">{k.keyPrefix}</div> : null}
+              </>
+            ),
+            extra: k.creditBalance !== null ? formatCreditAmount(k.creditBalance) : "—",
+            usage: k.usage,
+            href: k.id ? `/workspace/logs${buildQuery({ ...rangeQuery, key: k.id })}` : null,
+          }))}
+          extraLabel="当前余额"
+        />
+
+        <UsageTable
+          title="按模型"
+          empty="所选时间内没有请求"
+          icon={<Zap className="size-5" />}
+          baseCurrency={baseCurrency}
+          totalCost={total.cost}
+          rows={usage.models.map((m) => ({
+            key: m.model,
+            label: <span className="font-mono text-xs text-stone-900">{m.model}</span>,
+            usage: m.usage,
+            href: `/workspace/logs${buildQuery({ ...rangeQuery, model: m.model })}`,
+          }))}
+        />
       </div>
-
-      <UsageTable
-        title="按 API Key"
-        empty="还没有 API Key"
-        icon={<KeyRound className="size-5" />}
-        baseCurrency={baseCurrency}
-        totalCost={total.cost}
-        rows={usage.keys.map((k) => ({
-          key: k.id ?? "deleted",
-          label: (
-            <>
-              <div className="font-medium text-stone-900">{k.name}</div>
-              {k.keyPrefix ? <div className="font-mono text-xs text-stone-500">{k.keyPrefix}</div> : null}
-            </>
-          ),
-          extra: k.creditBalance !== null ? formatCreditAmount(k.creditBalance) : "—",
-          usage: k.usage,
-          href: k.id ? `/workspace/logs${buildQuery({ ...rangeQuery, key: k.id })}` : null,
-        }))}
-        extraLabel="当前余额"
-      />
-
-      <UsageTable
-        title="按模型"
-        empty="所选时间内没有请求"
-        icon={<Zap className="size-5" />}
-        baseCurrency={baseCurrency}
-        totalCost={total.cost}
-        rows={usage.models.map((m) => ({
-          key: m.model,
-          label: <span className="font-mono text-xs text-stone-900">{m.model}</span>,
-          usage: m.usage,
-          href: `/workspace/logs${buildQuery({ ...rangeQuery, model: m.model })}`,
-        }))}
-      />
-    </>
+    </div>
   );
 }
 
@@ -175,7 +229,7 @@ function UsageTable({
 }) {
   const total = Number(totalCost);
   return (
-    <section className="glass animate-rise mt-5 overflow-hidden" style={{ "--stagger": 7 } as CSSProperties}>
+    <section className="glass animate-rise overflow-hidden" style={{ "--stagger": 8 } as CSSProperties}>
       <h2 className="border-b border-stone-900/10 px-5 py-3.5 font-display text-sm font-semibold text-stone-950">{title}</h2>
       {rows.length === 0 ? (
         <EmptyState icon={icon} title={empty} />
