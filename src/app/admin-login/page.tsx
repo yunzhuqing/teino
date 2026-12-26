@@ -14,14 +14,14 @@ export default async function AdminLoginPage() {
   if (!getAdminLoginPath()) notFound();
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
-      <div className="glass-strong w-full max-w-sm p-8">
+      <div className="glass-strong animate-rise w-full max-w-sm p-8">
         <div className="mb-8 flex flex-col items-center gap-3 text-center">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-zinc-700 to-zinc-900 shadow-lg shadow-zinc-900/30">
-            <ShieldCheck className="size-6 text-white" />
+          <div className="flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-stone-800 to-teal-950 shadow-[0_12px_26px_-10px_rgba(24,23,21,0.5)] ring-1 ring-inset ring-white/15">
+            <ShieldCheck className="size-6 text-amber-200" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold tracking-tight">Teino AI Gateway</h1>
-            <p className="mt-1 text-sm text-zinc-500">管理员登录</p>
+            <h1 className="font-display text-xl font-semibold tracking-tight text-stone-950">Teino AI Gateway</h1>
+            <p className="mt-1 text-sm text-stone-500">管理员登录</p>
           </div>
         </div>
         <AdminLoginForm />

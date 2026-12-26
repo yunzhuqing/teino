@@ -61,7 +61,7 @@ function RuleGroup({ group, index, currency, onChange, onDelete }: {
   return (
     <section className="overflow-hidden rounded-xl border border-zinc-900/10 bg-white/80">
       <div className="flex flex-wrap items-center gap-2 bg-zinc-50/90 p-3">
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-violet-100 text-xs font-semibold text-violet-700">{index + 1}</span>
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-teal-100 text-xs font-semibold text-teal-700">{index + 1}</span>
         <input className={`${field} flex-1 font-medium`} maxLength={80} aria-label="规则组名称" placeholder="规则组名称" value={group.name ?? ""} onChange={(e) => update({ name: e.target.value })} />
         <select className={`${field} max-sm:order-last sm:w-auto`} value={group.mode} aria-label="组内匹配方式" onChange={(e) => update({ mode: e.target.value as BillingRuleGroup["mode"] })}>
           <option value="first_match">从上到下，只计首条匹配</option>
@@ -88,14 +88,14 @@ function RuleGroup({ group, index, currency, onChange, onDelete }: {
         };
         return (
           <div key={isFallback ? "fallback" : i} className="border-t border-zinc-900/10">
-            <div className={`flex flex-wrap items-center gap-1 px-2 py-1.5 ${open ? "bg-violet-50/80" : ""}`}>
-              <button type="button" aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-xs hover:text-violet-700 max-sm:basis-full" onClick={() => setActive(open ? null : i)}>
+            <div className={`flex flex-wrap items-center gap-1 px-2 py-1.5 ${open ? "bg-teal-50/80" : ""}`}>
+              <button type="button" aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left text-xs hover:text-teal-700 max-sm:basis-full" onClick={() => setActive(open ? null : i)}>
                 <ChevronDown className={`size-4 shrink-0 text-zinc-500 transition ${open ? "" : "-rotate-90"}`} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium text-zinc-800">{isFallback ? "兜底" : `规则 ${i + 1}`}{branch.label && ` · ${branch.label}`}</span>
                   <span className="mt-0.5 block truncate text-zinc-500" title={summary}>{summary}</span>
                 </span>
-                <span className="max-w-[42%] truncate font-medium tabular-nums text-violet-700">
+                <span className="max-w-[42%] truncate font-medium tabular-nums text-teal-700">
                   {items.length > 1 ? `${items.length} 项计费` : first ? `${first.unit === "flat" ? "固定费用" : METRIC_LABELS[first.metric]} ${first.unitPrice}${first.unit === "flat" ? "/次" : unitSuffix(first.metric, first.unit)}` : branch.children?.length ? "子规则组" : "无计费项"}
                 </span>
               </button>
@@ -119,13 +119,13 @@ function RuleGroup({ group, index, currency, onChange, onDelete }: {
               <div className="border-t border-dashed border-zinc-900/10 pt-2">
                 <ChargeItemsEditor items={items} currency={currency} onChange={(items) => edit({ items })} />
               </div>
-              {!!branch.children?.length && <p className="text-xs text-violet-700">另含 {branch.children.length} 个子规则组，可在 JSON 中编辑。</p>}
+              {!!branch.children?.length && <p className="text-xs text-teal-700">另含 {branch.children.length} 个子规则组，可在 JSON 中编辑。</p>}
             </div>
           </div>
         );
       })}
       <div className="flex flex-wrap gap-2 border-t border-zinc-900/10 p-3">
-        <button type="button" className={`${small} text-violet-700`} onClick={() => insert(firstOnly && unconditional >= 0 ? unconditional : branches.length, {
+        <button type="button" className={`${small} text-teal-700`} onClick={() => insert(firstOnly && unconditional >= 0 ? unconditional : branches.length, {
           when: { field: "resolution", op: "eq", value: "" }, items: [newItem(branches[0]?.items?.[0]?.metric ?? "input_text_tokens")],
         })}><Plus className="size-3.5" />添加规则</button>
         {!fallback && <button type="button" className={small} onClick={() => {
@@ -188,7 +188,7 @@ export function BillingRulesEditor({ defaultValue, currency }: { defaultValue?: 
           <button type="button" key={key} className={small} title={BILLING_PRESETS[key].description} onClick={() => {
             if ((!empty || facts.length) && !window.confirm(`使用「${label}」模板将替换当前规则、默认参数和默认计费项。确定替换？`)) return;
             load(BILLING_PRESETS[key].config);
-          }}><Icon className="size-3.5 text-violet-600" />{label}</button>
+          }}><Icon className="size-3.5 text-teal-600" />{label}</button>
         ))}
         <button type="button" className={`${small} ml-auto`} onClick={(event) => {
           if (json === null) {
@@ -220,10 +220,10 @@ export function BillingRulesEditor({ defaultValue, currency }: { defaultValue?: 
                 if (window.confirm(`确定删除「${group.name || `规则组 ${i + 1}`}」及其全部规则？`)) setGroups(groups.filter((_, j) => i !== j));
               }} />
           ))}
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-violet-300 bg-violet-50/50 p-3">
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-violet-800"><Zap className="size-3.5" />快速添加</span>
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-teal-300 bg-teal-50/50 p-3">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-teal-800"><Zap className="size-3.5" />快速添加</span>
             {starters.map((s) => <button type="button" className={small} key={s.name} onClick={() => addGroup(s)}>{s.name === "联网搜索" && <Search className="size-3.5" />}{s.name}</button>)}
-            <button type="button" className={`${small} text-violet-700`} onClick={() => addGroup()}><Plus className="size-3.5" />自定义规则组</button>
+            <button type="button" className={`${small} text-teal-700`} onClick={() => addGroup()}><Plus className="size-3.5" />自定义规则组</button>
             {error && <input className="sr-only" aria-label="计费规则" required tabIndex={-1} ref={(node) => { node?.setCustomValidity(error); }} />}
             {!empty && error && <p className="w-full text-xs text-rose-600" role="alert">{error}</p>}
           </div>

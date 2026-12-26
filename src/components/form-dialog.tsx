@@ -125,8 +125,8 @@ function DialogBody({
 function SecretBox({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="mt-4 flex items-center gap-2 rounded-xl border border-violet-500/25 bg-violet-500/10 p-3">
-      <code className="flex-1 font-mono text-sm break-all text-violet-900">{value}</code>
+    <div className="mt-4 flex items-center gap-2 rounded-xl border border-teal-700/25 bg-teal-700/8 p-3">
+      <code className="flex-1 font-mono text-sm break-all text-teal-950">{value}</code>
       <button
         type="button"
         className="btn-icon"

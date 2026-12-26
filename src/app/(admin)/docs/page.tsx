@@ -33,7 +33,7 @@ export default async function DocsPage() {
           <div className="space-y-2">
             {endpoints.map(([m, p, d]) => (
               <div key={p} className="flex items-center gap-3 text-sm">
-                <span className="w-12 rounded-md bg-violet-500/12 py-0.5 text-center font-mono text-[11px] font-semibold text-violet-700">{m}</span>
+                <span className="w-12 rounded-md bg-teal-600/12 py-0.5 text-center font-mono text-[11px] font-semibold text-teal-700">{m}</span>
                 <code className="font-mono text-zinc-800">{p}</code>
                 <span className="text-xs text-zinc-500">{d}</span>
               </div>
@@ -70,7 +70,7 @@ const msg = await client.messages.create({
         <section className="glass space-y-3 p-5">
           <h2 className="text-sm font-semibold">Gemini generateContent · 图片生成、工具与 Web Search</h2>
           <p className="text-sm text-zinc-700">
-            完全兼容 Google Gemini 原生 <code className="font-mono text-violet-700">generateContent</code> 与 <code className="font-mono text-violet-700">streamGenerateContent</code> 接口，支持 <code className="font-mono text-violet-700">x-goog-api-key</code>、<code className="font-mono text-violet-700">Authorization: Bearer</code> 或 <code className="font-mono text-violet-700">?key=</code> 鉴权。同协议上游下请求体与响应体原样透传，完整支持图片生成参数（<code className="font-mono text-violet-700">responseModalities</code>、<code className="font-mono text-violet-700">imageConfig</code>）、函数工具（<code className="font-mono text-violet-700">functionDeclarations</code>）以及联网搜索（<code className="font-mono text-violet-700">googleSearch</code>）。
+            完全兼容 Google Gemini 原生 <code className="font-mono text-teal-700">generateContent</code> 与 <code className="font-mono text-teal-700">streamGenerateContent</code> 接口，支持 <code className="font-mono text-teal-700">x-goog-api-key</code>、<code className="font-mono text-teal-700">Authorization: Bearer</code> 或 <code className="font-mono text-teal-700">?key=</code> 鉴权。同协议上游下请求体与响应体原样透传，完整支持图片生成参数（<code className="font-mono text-teal-700">responseModalities</code>、<code className="font-mono text-teal-700">imageConfig</code>）、函数工具（<code className="font-mono text-teal-700">functionDeclarations</code>）以及联网搜索（<code className="font-mono text-teal-700">googleSearch</code>）。
           </p>
           <Code>{`# 1. Google GenAI SDK（@google/genai）
 import { GoogleGenAI } from "@google/genai";
@@ -129,7 +129,7 @@ curl "${geminiBase}/models/gemini-2.5-flash:generateContent" \
         <section className="glass space-y-3 p-5">
           <h2 className="text-sm font-semibold">图片生成与编辑</h2>
           <p className="text-sm text-zinc-700">
-            图片接口接受 OpenAI Images 请求。原生 Images 上游可设置 <code className="font-mono text-violet-700">openai_images</code> 或沿用请求协议。Gemini 生图模型需将上游协议设为 <code className="font-mono text-violet-700">gemini_generate_content</code>，且供应商需启用该协议。
+            图片接口接受 OpenAI Images 请求。原生 Images 上游可设置 <code className="font-mono text-teal-700">openai_images</code> 或沿用请求协议。Gemini 生图模型需将上游协议设为 <code className="font-mono text-teal-700">gemini_generate_content</code>，且供应商需启用该协议。
           </p>
           <Code>{`# 生成（JSON）
 curl ${base}/images/generations \\
@@ -149,7 +149,7 @@ curl ${base}/images/edits \\
             <li>Nano 图片生成与编辑可传 <code className="font-mono">size: "1817x2272"</code>，等价于 <code className="font-mono">aspect_ratio: "4:5", resolution: "2K"</code>。同时传入时，非 auto 的宽高比、分辨率分别优先于尺寸推算值。</li>
             <li>图片工作台可查看 1K、2K、4K、8K 对应的像素尺寸，实际支持范围取决于上游模型。Gemini 对表外尺寸按宽高比和像素面积推算，原生 Nano Images 将表内组合转成 <code className="font-mono">size</code>。</li>
             <li>这里按 OpenAI 官方接口保持两个端点。内置图片页用的是合并后的单一入口，按请求形态自动选择生成或编辑，仅供页面使用，不对外开放。</li>
-            <li>路由、标签、优先级、权重、故障转移与文本接口一致；响应头同样带 <code className="font-mono text-violet-700">x-gateway-provider</code> 与 <code className="font-mono text-violet-700">x-gateway-attempts</code>。</li>
+            <li>路由、标签、优先级、权重、故障转移与文本接口一致；响应头同样带 <code className="font-mono text-teal-700">x-gateway-provider</code> 与 <code className="font-mono text-teal-700">x-gateway-attempts</code>。</li>
             <li>编辑接口受平台请求体大小限制，建议直接上传图片；超大文件请先压缩或改用供应商的直传方案。</li>
           </ul>
         </section>
@@ -158,17 +158,17 @@ curl ${base}/images/edits \\
           <h2 className="mb-3 text-sm font-semibold">路由规则</h2>
           <ol className="list-decimal space-y-2 pl-5 text-sm text-zinc-700">
             <li>
-              按请求中的 <code className="font-mono text-violet-700">model</code> 匹配所有供应商下同名且启用的模型。模型设置了<b>上游协议</b>时，供应商需支持该协议；未设置时沿用请求协议。
+              按请求中的 <code className="font-mono text-teal-700">model</code> 匹配所有供应商下同名且启用的模型。模型设置了<b>上游协议</b>时，供应商需支持该协议；未设置时沿用请求协议。
             </li>
             <li>
               <b>标签过滤</b>：调用方标签 = API Key 标签 ∪ 用户标签。若调用方有标签，上游（供应商标签 ∪ 模型标签）需至少命中其中一个；调用方无标签则可访问全部上游。
             </li>
             <li>
-              请求头 <code className="font-mono text-violet-700">X-Gateway-Tags</code>（逗号分隔）进一步要求上游<b>同时具备</b>这些标签。
+              请求头 <code className="font-mono text-teal-700">X-Gateway-Tags</code>（逗号分隔）进一步要求上游<b>同时具备</b>这些标签。
             </li>
             <li>按 <b>优先级</b> 从高到低分层；同层内按 <b>权重</b> 加权随机选择，实现流量配比。</li>
             <li>上游返回 429 / 5xx / 网络错误时自动故障转移到下一个候选（同层其余 → 低优先级层），最多尝试 GATEWAY_MAX_ATTEMPTS 次。</li>
-            <li>响应头 <code className="font-mono text-violet-700">x-gateway-provider</code>、<code className="font-mono text-violet-700">x-gateway-attempts</code> 标明实际命中的供应商与尝试次数。</li>
+            <li>响应头 <code className="font-mono text-teal-700">x-gateway-provider</code>、<code className="font-mono text-teal-700">x-gateway-attempts</code> 标明实际命中的供应商与尝试次数。</li>
           </ol>
         </section>
 
@@ -176,7 +176,7 @@ curl ${base}/images/edits \\
           <h2 className="text-sm font-semibold">协议转换</h2>
           <p className="text-sm text-zinc-700">
             模型设置了<b>上游协议</b>且与请求协议不同时，网关会将请求转换为中间格式，再转换为上游协议；响应（含 SSE 流式与工具调用）按相反方向转换回来。例如用 Responses API 调用上游协议为 Anthropic Messages 的
-            <code className="mx-1 font-mono text-violet-700">claude-opus-5-5</code>。同协议请求仍为原样透传。
+            <code className="mx-1 font-mono text-teal-700">claude-opus-5-5</code>。同协议请求仍为原样透传。
           </p>
           <Code>{`const client = new OpenAI({ baseURL: "${base}", apiKey: "sk-tn-..." });
 const res = await client.responses.create({
@@ -188,7 +188,7 @@ const res = await client.responses.create({
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-zinc-700">
             <li>支持：文本、图片、system / instructions、函数工具及 tool_choice、工具结果、temperature / top_p、停止词、max_tokens、流式。</li>
             <li>
-              转换为 Anthropic 时若未传 max_tokens，使用模型的「默认 max_tokens」，否则用 <code className="font-mono text-violet-700">GATEWAY_DEFAULT_MAX_TOKENS</code>（默认 4096）。
+              转换为 Anthropic 时若未传 max_tokens，使用模型的「默认 max_tokens」，否则用 <code className="font-mono text-teal-700">GATEWAY_DEFAULT_MAX_TOKENS</code>（默认 4096）。
             </li>
             <li>推理内容（thinking / reasoning）跨协议时丢弃；同协议透传不受影响。</li>
             <li>
@@ -198,7 +198,7 @@ const res = await client.responses.create({
               以下字段跨协议时<b>直接返回 400</b>：previous_response_id、conversation、store: true、background、include（除 reasoning.encrypted_content）、text.format 结构化输出、其他内置工具（file_search、MCP 等）、response_format、logprobs、logit_bias、n &gt; 1、presence / frequency_penalty、top_k、音频与文件输入。Responses 上游不支持停止词。
             </li>
             <li>
-              响应头 <code className="font-mono text-violet-700">x-gateway-upstream-api</code> 标明转换后的上游协议，请求日志「接口」列显示转换方向。
+              响应头 <code className="font-mono text-teal-700">x-gateway-upstream-api</code> 标明转换后的上游协议，请求日志「接口」列显示转换方向。
             </li>
             <li>图片生成和编辑通过上文的图片接口路由，可直接转发给 Images 上游或转换为 Gemini <code className="font-mono">generateContent</code>。</li>
           </ul>
@@ -208,15 +208,15 @@ const res = await client.responses.create({
           <h2 className="mb-3 text-sm font-semibold">计费与配额</h2>
           <ul className="list-disc space-y-1.5 pl-5 text-sm text-zinc-700">
             <li>
-              计费由 <code className="font-mono text-violet-700">BILLING_ENABLED</code> 控制，默认关闭；关闭时只记录 token 用量。
+              计费由 <code className="font-mono text-teal-700">BILLING_ENABLED</code> 控制，默认关闭；关闭时只记录 token 用量。
             </li>
             <li>
               每个模型在「供应商与模型」里配置<b>计费方式</b>（真实货币，需选币种 / 积分）和<b>计价单位</b>（按 token / 按张），再配置价格档：
               按 token 时是上下文区间 × 时段的四个维度单价（每 100 万 token）；按张时是每个时段的「输出」单价（每张图片），图片张数取上游返回的 data 数量。
             </li>
             <li>
-              实际费用 = 各维度 token 数 × 对应单价之和 × 请求优先级倍率。倍率取自请求体的 <code className="font-mono text-violet-700">service_tier</code> /{' '}
-              <code className="font-mono text-violet-700">priority</code> 字段或 <code className="font-mono text-violet-700">x-gateway-priority</code> 头，未声明的档位按 1 倍。
+              实际费用 = 各维度 token 数 × 对应单价之和 × 请求优先级倍率。倍率取自请求体的 <code className="font-mono text-teal-700">service_tier</code> /{' '}
+              <code className="font-mono text-teal-700">priority</code> 字段或 <code className="font-mono text-teal-700">x-gateway-priority</code> 头，未声明的档位按 1 倍。
             </li>
             <li>
               钱包挂在 API Key 上。转发前按估算用量预检，余额不足直接返回 <b>402</b>（不转发到上游）；响应返回后按上游实际回报的用量扣减，并写入积分流水。

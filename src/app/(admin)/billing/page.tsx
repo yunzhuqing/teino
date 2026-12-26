@@ -47,7 +47,7 @@ function CurrencyFields({ currency }: { currency?: Currency }) {
         <p className="mt-1 text-xs text-zinc-500">1 单位本币种等于多少主货币。主货币自身填 1。</p>
       </div>
       <label className="flex cursor-pointer items-center gap-2 text-sm text-zinc-700">
-        <input type="checkbox" name="isBase" defaultChecked={currency?.isBase ?? false} className="size-4 accent-violet-500" />
+        <input type="checkbox" name="isBase" defaultChecked={currency?.isBase ?? false} className="size-4 accent-teal-600" />
         设为主货币
       </label>
       <div>
@@ -117,7 +117,7 @@ function PeriodFields({ period }: { period?: BillingPeriod }) {
         <p className="mt-1 text-xs text-zinc-500">IANA 时区名。按此时区判定「现在属于哪个时段」，与服务器所在时区无关。</p>
       </div>
       <label className="flex items-center gap-2 text-sm text-zinc-700">
-        <input type="checkbox" name="enabled" defaultChecked={period?.enabled ?? true} className="size-4 accent-violet-500" />
+        <input type="checkbox" name="enabled" defaultChecked={period?.enabled ?? true} className="size-4 accent-teal-600" />
         启用
       </label>
     </>
@@ -139,7 +139,7 @@ export default async function BillingPage() {
         <section className="glass overflow-hidden">
           <div className="flex items-center justify-between border-b border-zinc-900/10 px-5 py-3">
             <div className="flex items-center gap-2">
-              <Coins className="size-4 text-violet-500" />
+              <Coins className="size-4 text-teal-600" />
               <h2 className="text-sm font-medium">币种与汇率</h2>
               {base ? <Pill>主货币 {base.code}</Pill> : <Pill className="border-amber-500/25 bg-amber-500/10 text-amber-700">未设置主货币</Pill>}
             </div>
@@ -172,7 +172,7 @@ export default async function BillingPage() {
                       </td>
                       <td className="font-mono text-sm tabular-nums">{c.rateToBase}</td>
                       <td className="font-mono text-sm tabular-nums">{c.creditRate ?? <span className="text-zinc-400">未配置</span>}</td>
-                      <td>{c.isBase ? <Pill className="border-violet-500/25 bg-violet-500/10 text-violet-700">主货币</Pill> : <span className="text-xs text-zinc-400">—</span>}</td>
+                      <td>{c.isBase ? <Pill className="border-teal-600/25 bg-teal-600/10 text-teal-700">主货币</Pill> : <span className="text-xs text-zinc-400">—</span>}</td>
                       <td>
                         <div className="flex justify-end">
                           <FormDialog title="编辑币种" action={upsertCurrency} triggerClassName="btn-icon" triggerLabel="编辑" trigger={<Pencil className="size-4" />}>
@@ -191,7 +191,7 @@ export default async function BillingPage() {
         <section className="glass overflow-hidden">
           <div className="flex items-center justify-between border-b border-zinc-900/10 px-5 py-3">
             <div className="flex items-center gap-2">
-              <Timer className="size-4 text-violet-500" />
+              <Timer className="size-4 text-teal-600" />
               <h2 className="text-sm font-medium">计费时段</h2>
             </div>
             <FormDialog

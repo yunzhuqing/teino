@@ -56,7 +56,7 @@ function ModelCard({ row, offers, providerFiltered, admin, q, provider }: {
   const content = (
     <>
       <div className="flex items-start justify-between gap-3">
-        <div className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ring-1 ring-inset ${image ? "bg-sky-500/10 text-sky-700 ring-sky-600/10" : "bg-violet-500/10 text-violet-700 ring-violet-600/10"}`}>
+        <div className={`flex size-12 shrink-0 items-center justify-center rounded-2xl ring-1 ring-inset ${image ? "bg-sky-500/10 text-sky-700 ring-sky-600/10" : "bg-teal-600/10 text-teal-700 ring-teal-600/10"}`}>
           {image ? <ImageIcon className="size-5" /> : <MessageSquareText className="size-5" />}
         </div>
         <div className="flex flex-wrap justify-end gap-1.5">
@@ -68,14 +68,14 @@ function ModelCard({ row, offers, providerFiltered, admin, q, provider }: {
       </div>
 
       <div className="mt-4 min-w-0">
-        <h2 className="break-all font-mono text-base font-semibold tracking-tight text-zinc-950 group-hover:text-violet-700">{row.name}</h2>
+        <h2 className="break-all font-mono text-base font-semibold tracking-tight text-zinc-950 group-hover:text-teal-700">{row.name}</h2>
         <p className="mt-1 text-xs text-zinc-500">{conditional && !hasPrice ? "按规则计费" : image ? "图像生成 · 按张计价" : "语言模型 · 每百万 token"}</p>
       </div>
 
       <div className="mt-4 flex min-h-7 flex-wrap items-center gap-1.5" aria-label="可用供应商">
         {shownProviders.map((offer) => (
           <span key={offer.providerId} title={offer.name} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-zinc-900/8 bg-white/75 px-2.5 py-1 text-[11px] font-medium text-zinc-600">
-            <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-violet-500/20 to-sky-500/20 text-[8px] font-bold text-violet-800">{offer.name.trim().slice(0, 1).toUpperCase()}</span>
+            <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-600/20 to-amber-500/20 text-[8px] font-bold text-teal-800">{offer.name.trim().slice(0, 1).toUpperCase()}</span>
             <span className="max-w-28 truncate">{offer.name}</span>
           </span>
         ))}
@@ -92,12 +92,12 @@ function ModelCard({ row, offers, providerFiltered, admin, q, provider }: {
 
       <div className="mt-4 flex items-center justify-between border-t border-zinc-900/8 pt-3 text-xs">
         <span className="inline-flex items-center gap-1.5 text-zinc-500"><Server className="size-3.5" />{providerFiltered ? "供应商报价" : `${new Set(row.offers.map((offer) => offer.providerId)).size} 家供应商`}</span>
-        <span className="inline-flex items-center gap-1 font-medium text-violet-700">查看详情 <ArrowUpRight className="size-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" /></span>
+        <span className="inline-flex items-center gap-1 font-medium text-teal-700">查看详情 <ArrowUpRight className="size-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" /></span>
       </div>
     </>
   );
 
-  const cardClass = "group block h-full rounded-2xl border border-zinc-900/8 bg-white/75 p-5 text-left shadow-[0_2px_10px_rgba(24,24,27,0.025)] transition duration-200 hover:-translate-y-0.5 hover:border-violet-500/25 hover:bg-white hover:shadow-[0_14px_36px_rgba(76,29,149,0.09)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500";
+  const cardClass = "group block h-full rounded-2xl border border-zinc-900/8 bg-white/75 p-5 text-left shadow-[0_2px_10px_rgba(24,24,27,0.025)] transition duration-200 hover:-translate-y-0.5 hover:border-teal-600/25 hover:bg-white hover:shadow-[0_14px_36px_rgba(15,118,110,0.09)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600";
   const href = admin
     ? { pathname: "/providers/models/detail", query: { model: row.name, ...(provider && { provider }), ...(q && { q }) } }
     : { pathname: "/console/models/detail", query: { model: row.name, ...(provider && { provider }), ...(q && { q }) } };
@@ -141,11 +141,11 @@ export function ModelCatalog({ rows, providers, admin = false }: Props) {
           </select>
           <ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-zinc-500" />
         </label>
-        {(q || provider) && <button type="button" className="text-xs font-medium text-violet-700 hover:underline" onClick={() => {
+        {(q || provider) && <button type="button" className="text-xs font-medium text-teal-700 hover:underline" onClick={() => {
           if (search.current) search.current.value = "";
           filter({ provider: "", q: "" });
         }}>清除筛选</button>}
-        <span aria-live="polite" className="ml-auto inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-zinc-500"><Sparkles className="size-3.5 text-violet-500" />共 <b className="font-semibold tabular-nums text-zinc-800">{visible.length}</b> 个模型</span>
+        <span aria-live="polite" className="ml-auto inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-zinc-500"><Sparkles className="size-3.5 text-teal-600" />共 <b className="font-semibold tabular-nums text-zinc-800">{visible.length}</b> 个模型</span>
       </div>
 
       {visible.length ? (

@@ -117,7 +117,7 @@ export default async function LogsPage() {
                         <span className="text-zinc-400">—</span>
                       )}
                     </td>
-                    <td className="text-right text-xs tabular-nums text-violet-700">
+                    <td className="text-right text-xs tabular-nums text-teal-700">
                       {Number(l.creditsCharged) !== 0 ? formatCreditAmount(l.creditsCharged) : <span className="text-zinc-400">—</span>}
                     </td>
                   </tr>

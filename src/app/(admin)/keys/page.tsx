@@ -82,7 +82,7 @@ function KeyFields({ apiKey, tags, users }: { apiKey?: KeyRow; tags: TagLite[]; 
         <TagPicker tags={tags} defaultValue={apiKey?.tagIds} />
       </div>
       <label className="flex items-center gap-2 text-sm text-zinc-700">
-        <input type="checkbox" name="enabled" defaultChecked={apiKey?.enabled ?? true} className="size-4 accent-violet-500" />
+        <input type="checkbox" name="enabled" defaultChecked={apiKey?.enabled ?? true} className="size-4 accent-teal-600" />
         启用
       </label>
     </>

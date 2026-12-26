@@ -44,7 +44,7 @@ function UserFields({ user, tags }: { user?: UserRow; tags: TagLite[] }) {
         <TagPicker tags={tags} defaultValue={user?.tagIds} />
       </div>
       <label className="flex items-center gap-2 text-sm text-zinc-700">
-        <input type="checkbox" name="enabled" defaultChecked={user?.enabled ?? true} className="size-4 accent-violet-500" />
+        <input type="checkbox" name="enabled" defaultChecked={user?.enabled ?? true} className="size-4 accent-teal-600" />
         启用
       </label>
     </>

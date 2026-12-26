@@ -44,7 +44,7 @@ export default async function ProvidersPage({ searchParams }: { searchParams: Pr
       <nav aria-label="供应商与模型" className="mb-5 flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl bg-zinc-900/5 p-1">
         {views.map(({ key, title, Icon }) => (
           <Link key={key} href={key === "models" ? "/providers" : `/providers?view=${key}`} aria-current={active === key ? "page" : undefined}
-            className="inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-zinc-600 hover:text-violet-700 aria-[current=page]:bg-white aria-[current=page]:text-violet-700 aria-[current=page]:shadow-sm sm:px-4 sm:text-sm">
+            className="inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-zinc-600 hover:text-teal-700 aria-[current=page]:bg-white aria-[current=page]:text-teal-700 aria-[current=page]:shadow-sm sm:px-4 sm:text-sm">
             <Icon className="hidden size-4 sm:block" />{title}
           </Link>
         ))}

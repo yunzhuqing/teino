@@ -280,7 +280,7 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
         <h1 className="shrink-0 text-lg font-semibold">图片创作</h1>
         {currentKey && (
           <label className={styles.balance} title={`使用 ${currentKey.label} 的积分，调用记录将保存到该 Key`}>
-            <Coins size={16} className="text-violet-500" />
+            <Coins size={16} className="text-teal-600" />
             <span className="truncate">{currentKey.label}</span>
             <span className="shrink-0 border-l border-zinc-200 pl-2 tabular-nums">{Number(currentKey.creditBalance).toFixed(2)} 积分</span>
             <ChevronDown size={14} />
@@ -362,7 +362,7 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
                     if (file) { setMaskFile(file); setError(""); }
                   }}
                 />
-                <button type="button" className="flex max-w-full items-center gap-1 text-violet-700" onClick={() => maskInput.current?.click()}>
+                <button type="button" className="flex max-w-full items-center gap-1 text-teal-700" onClick={() => maskInput.current?.click()}>
                   <Scan size={15} className="shrink-0" /><span className="truncate">{maskFile?.name ?? "添加蒙版"}</span>
                 </button>
                 {maskFile && <button type="button" aria-label="移除蒙版" onClick={() => setMaskFile(null)}><X size={14} /></button>}
@@ -374,7 +374,7 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
               {activeModel && (
                 <>
                   <label className={`${styles.chip} ${styles.model}`} title={model}>
-                    <Layers size={16} className="text-violet-500" /><span className="truncate">{model}</span><ChevronDown size={13} />
+                    <Layers size={16} className="text-teal-600" /><span className="truncate">{model}</span><ChevronDown size={13} />
                     <select id="ip-model" aria-label="图片模型" value={model} onChange={(e) => {
                       setModel(e.target.value);
                       if (aspectRatio === "21:9" && models.find((m) => m.name === e.target.value)?.protocol !== "gemini_generate_content") {
@@ -417,7 +417,7 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
                 {pending ? (editing ? "编辑中" : "生成中") : editing ? "编辑图片" : "生成图片"}
               </button>
             </div>
-            {(needsRatio || needsResolution) && <p className="mt-3 text-xs text-violet-700">请同时选择画面比例和分辨率，或将两项都设为自动。</p>}
+            {(needsRatio || needsResolution) && <p className="mt-3 text-xs text-teal-700">请同时选择画面比例和分辨率，或将两项都设为自动。</p>}
             <div id="ip-settings" hidden={!settingsOpen} className={styles.settings}>
               {showPresets && (
                 <label>像素尺寸
@@ -433,7 +433,7 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
               )}
               {isGemini ? (
                 <label className="flex items-center gap-2 self-center">
-                  <input type="checkbox" checked={useWebSearch} onChange={(e) => setUseWebSearch(e.target.checked)} className="size-4 accent-violet-500" />
+                  <input type="checkbox" checked={useWebSearch} onChange={(e) => setUseWebSearch(e.target.checked)} className="size-4 accent-teal-600" />
                   使用 Google 搜索参考资料
                 </label>
               ) : (
@@ -462,8 +462,8 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
 
         {(!currentKey || !activeModel) && (
           <p className="mt-4 text-center text-sm text-zinc-600">
-            {!currentKey ? <>创作前，请先<Link className="text-violet-700 underline" href={isAdmin ? "/keys" : "/console/keys"}>创建或启用 API Key</Link>。</> :
-              isAdmin ? <>请先在<Link className="text-violet-700 underline" href="/providers">供应商与模型</Link>中添加图片模型。</> : "暂无可用的图片模型，请联系管理员开通。"}
+            {!currentKey ? <>创作前，请先<Link className="text-teal-700 underline" href={isAdmin ? "/keys" : "/console/keys"}>创建或启用 API Key</Link>。</> :
+              isAdmin ? <>请先在<Link className="text-teal-700 underline" href="/providers">供应商与模型</Link>中添加图片模型。</> : "暂无可用的图片模型，请联系管理员开通。"}
           </p>
         )}
         {error && (
@@ -486,7 +486,7 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
             <div className="mb-4 flex flex-wrap items-center gap-3">
               <h2 className="font-semibold">{meta?.operation === "edits" ? "编辑结果" : "创作结果"}</h2>
               {meta && <span className="text-xs text-zinc-500">{meta.provider && `${meta.provider} · `}{(meta.elapsed / 1000).toFixed(1)} 秒</span>}
-              <button type="button" disabled={busy} className="ml-auto text-sm text-violet-700" onClick={() => {
+              <button type="button" disabled={busy} className="ml-auto text-sm text-teal-700" onClick={() => {
                 setResults([]); setAssistantText(""); setSources([]); setMeta(null); setPrompt(""); clearImage();
               }}>重新创作</button>
             </div>
@@ -494,7 +494,7 @@ export function ImagePlayground({ models, keys, isAdmin }: ImagePlaygroundData) 
             {sources.length > 0 && (
               <div className="mb-4 flex flex-wrap gap-2 text-xs text-zinc-500">
                 搜索来源：{sources.map((s, i) => (
-                  <a key={i} href={s.uri} target="_blank" rel="noreferrer" className="text-violet-700 hover:underline">{s.title}</a>
+                  <a key={i} href={s.uri} target="_blank" rel="noreferrer" className="text-teal-700 hover:underline">{s.title}</a>
                 ))}
               </div>
             )}

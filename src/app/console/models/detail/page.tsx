@@ -35,20 +35,20 @@ export default async function ModelDetailPage({ searchParams }: { searchParams: 
 
   return (
     <div className="mx-auto max-w-6xl">
-      <Link href={{ pathname: "/console/models", query: { ...(provider && { provider }), ...(q && { q }) } }} className="mb-5 inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-500 transition hover:bg-white/70 hover:text-violet-700">
+      <Link href={{ pathname: "/console/models", query: { ...(provider && { provider }), ...(q && { q }) } }} className="mb-5 inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-500 transition hover:bg-white/70 hover:text-teal-700">
         <ArrowLeft className="size-4" />返回模型广场
       </Link>
 
-      <section className="relative isolate mb-6 overflow-hidden rounded-3xl border border-violet-900/8 bg-gradient-to-br from-white via-violet-50/75 to-sky-50/70 p-6 shadow-[0_12px_40px_rgba(76,29,149,0.06)] sm:p-8">
-        <div aria-hidden className="pointer-events-none absolute -top-24 -right-16 -z-10 size-72 rounded-full bg-violet-300/15 blur-3xl" />
+      <section className="relative isolate mb-6 overflow-hidden rounded-3xl border border-teal-900/8 bg-gradient-to-br from-white via-teal-50/70 to-amber-50/60 p-6 shadow-[0_12px_40px_rgba(15,118,110,0.06)] sm:p-8">
+        <div aria-hidden className="pointer-events-none absolute -top-24 -right-16 -z-10 size-72 rounded-full bg-teal-300/15 blur-3xl" />
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="flex min-w-0 items-start gap-4">
-            <div className={`flex size-14 shrink-0 items-center justify-center rounded-2xl ${image ? "bg-sky-500/10 text-sky-700" : "bg-violet-500/10 text-violet-700"}`}>
+            <div className={`flex size-14 shrink-0 items-center justify-center rounded-2xl ${image ? "bg-sky-500/10 text-sky-700" : "bg-teal-600/10 text-teal-700"}`}>
               {image ? <ImageIcon className="size-6" /> : <MessageSquareText className="size-6" />}
             </div>
             <div className="min-w-0">
               <div className="mb-2 flex flex-wrap items-center gap-2">
-                <Pill className="border-violet-600/15 bg-white/75 text-violet-700">{category}</Pill>
+                <Pill className="border-teal-600/15 bg-white/75 text-teal-700">{category}</Pill>
                 {suppliers.some((supplier) => supplier.supportsWebSearch) && <Pill className="border-sky-600/15 bg-white/75 text-sky-700"><Search className="mr-1 inline size-3" />支持联网搜索</Pill>}
               </div>
               <h1 className="break-all text-2xl font-semibold tracking-tight text-zinc-950 sm:text-3xl">{model.name}</h1>
@@ -60,7 +60,7 @@ export default async function ModelDetailPage({ searchParams }: { searchParams: 
           </div>
         </div>
 
-        <div className="mt-7 grid grid-cols-2 gap-3 border-t border-violet-950/8 pt-5 sm:grid-cols-4">
+        <div className="mt-7 grid grid-cols-2 gap-3 border-t border-teal-950/8 pt-5 sm:grid-cols-4">
           <div className="rounded-2xl border border-white/80 bg-white/65 p-4"><p className="text-xs text-zinc-500">可用供应商</p><p className="mt-1 text-xl font-semibold tabular-nums text-zinc-900">{suppliers.length}<span className="ml-1 text-sm font-normal text-zinc-500">家</span></p></div>
           <div className="rounded-2xl border border-white/80 bg-white/65 p-4"><p className="text-xs text-zinc-500">计费类型</p><p className="mt-1 text-sm font-semibold text-zinc-900">{image ? "按图片张数" : "按 Token / 规则"}</p></div>
           <div className="rounded-2xl border border-white/80 bg-white/65 p-4"><p className="text-xs text-zinc-500">支持协议</p><p className="mt-1 text-xl font-semibold tabular-nums text-zinc-900">{protocols.length}<span className="ml-1 text-sm font-normal text-zinc-500">种</span></p></div>
@@ -81,14 +81,14 @@ export default async function ModelDetailPage({ searchParams }: { searchParams: 
           const health = healthState(supplier.health);
           const rateLabel = health.rate === null ? "—" : `${health.rate.toFixed(1)}%`;
           return (
-            <section key={supplier.id} className={`glass overflow-hidden transition ${supplier.providerId === provider ? "ring-2 ring-violet-400/50" : ""}`}>
+            <section key={supplier.id} className={`glass overflow-hidden transition ${supplier.providerId === provider ? "ring-2 ring-teal-500/50" : ""}`}>
               <header className="flex flex-col gap-5 border-b border-zinc-900/8 p-5 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
                 <div className="flex min-w-0 items-start gap-3.5">
-                  <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500/12 to-sky-500/12 text-violet-700"><Server className="size-5" /></div>
+                  <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-600/12 to-amber-500/12 text-teal-700"><Server className="size-5" /></div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="break-all text-base font-semibold text-zinc-900">{supplier.name}</h3>
-                      {supplier.primary && <Pill className="border-violet-600/15 bg-violet-500/8 text-violet-700"><BadgeCheck className="mr-1 inline size-3" />优先路由</Pill>}
+                      {supplier.primary && <Pill className="border-teal-600/15 bg-teal-600/8 text-teal-700"><BadgeCheck className="mr-1 inline size-3" />优先路由</Pill>}
                       {!supplier.primary && <Pill>备用路由</Pill>}
                     </div>
                     <p className="mt-1.5 break-all text-xs text-zinc-500">上游模型 <code className="rounded bg-zinc-900/5 px-1.5 py-0.5 text-zinc-700">{supplier.upstreamModel}</code></p>

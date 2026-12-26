@@ -29,7 +29,7 @@ export function ChargeItemsEditor({ items = [], currency, onChange }: {
     <div className="space-y-2">
       <div className="flex items-center justify-between text-xs font-medium">
         <span>计费项{items.length > 1 && <span className="ml-2 font-normal text-zinc-500">各项费用相加</span>}</span>
-        <button type="button" className="flex items-center gap-1 py-1 text-violet-700 hover:underline" onClick={() => {
+        <button type="button" className="flex items-center gap-1 py-1 text-teal-700 hover:underline" onClick={() => {
           const next = ["input_text_tokens", "output_text_tokens", "cache_read_tokens", "cache_write_tokens"] as const;
           onChange([...items, newItem(next.find((metric) => !items.some((it) => it.metric === metric)) ?? "requests")]);
         }}><Plus className="size-3.5" />添加计费项</button>
@@ -64,7 +64,7 @@ export function ChargeItemsEditor({ items = [], currency, onChange }: {
             </label>
             <button type="button" title="免费额度、最低计费量和名称" aria-label="计费项设置" aria-expanded={expanded === i}
               onClick={() => setExpanded(expanded === i ? null : i)}
-              className={`btn-icon h-9 gap-1 aria-expanded:bg-violet-100 aria-expanded:text-violet-700 ${limits || item.label ? "bg-violet-50 text-violet-700" : ""} ${limits ? "sm:w-auto sm:px-2" : ""}`}>
+              className={`btn-icon h-9 gap-1 aria-expanded:bg-teal-100 aria-expanded:text-teal-700 ${limits || item.label ? "bg-teal-50 text-teal-700" : ""} ${limits ? "sm:w-auto sm:px-2" : ""}`}>
               <SlidersHorizontal className="size-4" />
               {limits && <span className="hidden text-xs sm:inline">{limits}</span>}
             </button>

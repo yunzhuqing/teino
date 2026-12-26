@@ -5,8 +5,8 @@ export function PageHeader({ title, description, action }: { title: string; desc
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {description ? <p className="mt-1 text-sm text-zinc-600">{description}</p> : null}
+        <h1 className="font-display text-2xl font-semibold tracking-tight text-stone-950">{title}</h1>
+        {description ? <p className="mt-1 text-sm text-stone-600">{description}</p> : null}
       </div>
       {action}
     </header>
@@ -16,9 +16,9 @@ export function PageHeader({ title, description, action }: { title: string; desc
 export function EmptyState({ icon, title, hint }: { icon: ReactNode; title: string; hint?: string }) {
   return (
     <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
-      <div className="flex size-12 items-center justify-center rounded-2xl border border-zinc-900/10 bg-white/70 text-zinc-500 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">{icon}</div>
-      <div className="text-sm font-medium text-zinc-800">{title}</div>
-      {hint ? <div className="max-w-sm text-xs text-zinc-500">{hint}</div> : null}
+      <div className="flex size-12 items-center justify-center rounded-2xl border border-stone-900/10 bg-[#fffdf8]/85 text-teal-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)]">{icon}</div>
+      <div className="text-sm font-medium text-stone-800">{title}</div>
+      {hint ? <div className="max-w-sm text-xs text-stone-500">{hint}</div> : null}
     </div>
   );
 }
@@ -37,8 +37,8 @@ export function ComingSoon({ title, description, icon }: { title: string; descri
 
 export function StatusDot({ on }: { on: boolean }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 text-xs ${on ? "text-emerald-600" : "text-zinc-500"}`}>
-      <span className={`size-1.5 rounded-full ${on ? "bg-emerald-500 shadow-[0_0_8px] shadow-emerald-500/70" : "bg-zinc-400"}`} />
+    <span className={`inline-flex items-center gap-1.5 text-xs ${on ? "text-emerald-700" : "text-stone-500"}`}>
+      <span className={`size-1.5 rounded-full ${on ? "bg-emerald-600 shadow-[0_0_8px] shadow-emerald-600/60" : "bg-stone-400"}`} />
       {on ? "启用" : "停用"}
     </span>
   );
@@ -46,7 +46,7 @@ export function StatusDot({ on }: { on: boolean }) {
 
 export function Pill({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <span className={`inline-flex items-center rounded-md border border-zinc-900/10 bg-white/70 px-1.5 py-0.5 text-[11px] text-zinc-600 ${className}`}>
+    <span className={`inline-flex items-center rounded-md border border-stone-900/10 bg-white/75 px-1.5 py-0.5 text-[11px] text-stone-600 ${className}`}>
       {children}
     </span>
   );

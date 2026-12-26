@@ -28,7 +28,7 @@ export function RoutingOverview({ providers }: { providers: Providers }) {
   return (
     <section className="glass mb-5 p-5">
       <div className="mb-4 flex items-center gap-2">
-        <GitBranch className="size-4 text-violet-500" />
+        <GitBranch className="size-4 text-teal-600" />
         <h2 className="text-sm font-semibold">路由总览</h2>
         <span className="text-xs text-zinc-500">按模型名汇总启用的上游 · 高优先级层优先 · 层内按权重分流（未考虑标签过滤）</span>
       </div>

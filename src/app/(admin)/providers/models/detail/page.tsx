@@ -63,14 +63,14 @@ export default async function AdminModelDetailPage({ searchParams }: { searchPar
 
   return (
     <div className="mx-auto max-w-6xl">
-      <Link href={{ pathname: "/providers", query: { view: "models", ...(selectedProvider && { provider: selectedProvider }), ...(q && { q }) } }} className="mb-5 inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-500 transition hover:bg-white/70 hover:text-violet-700">
+      <Link href={{ pathname: "/providers", query: { view: "models", ...(selectedProvider && { provider: selectedProvider }), ...(q && { q }) } }} className="mb-5 inline-flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-zinc-500 transition hover:bg-white/70 hover:text-teal-700">
         <ArrowLeft className="size-4" />返回模型列表
       </Link>
-      <section className="relative isolate mb-6 overflow-hidden rounded-3xl border border-violet-900/8 bg-gradient-to-br from-white via-violet-50/75 to-sky-50/70 p-6 shadow-[0_12px_40px_rgba(76,29,149,0.06)] sm:p-8">
-        <div aria-hidden className="pointer-events-none absolute -top-24 -right-16 -z-10 size-72 rounded-full bg-violet-300/15 blur-3xl" />
+      <section className="relative isolate mb-6 overflow-hidden rounded-3xl border border-teal-900/8 bg-gradient-to-br from-white via-teal-50/70 to-amber-50/60 p-6 shadow-[0_12px_40px_rgba(15,118,110,0.06)] sm:p-8">
+        <div aria-hidden className="pointer-events-none absolute -top-24 -right-16 -z-10 size-72 rounded-full bg-teal-300/15 blur-3xl" />
         <div className="flex flex-wrap items-start justify-between gap-5">
           <div className="flex min-w-0 items-start gap-4">
-            <div className={`flex size-14 shrink-0 items-center justify-center rounded-2xl ${image ? "bg-sky-500/10 text-sky-700" : "bg-violet-500/10 text-violet-700"}`}>{image ? <ImageIcon className="size-6" /> : <MessageSquareText className="size-6" />}</div>
+            <div className={`flex size-14 shrink-0 items-center justify-center rounded-2xl ${image ? "bg-sky-500/10 text-sky-700" : "bg-teal-600/10 text-teal-700"}`}>{image ? <ImageIcon className="size-6" /> : <MessageSquareText className="size-6" />}</div>
             <div className="min-w-0">
               <div className="mb-2 flex flex-wrap gap-2"><Pill>{image ? "图像生成模型" : "语言模型"}</Pill>{statusList.map((status) => <Pill key={status} className="border-amber-500/20 bg-amber-500/8 text-amber-700">{status}</Pill>)}{suppliers.some(({ model }) => model.supportsWebSearch) && <Pill className="border-sky-600/15 bg-white/75 text-sky-700"><Search className="mr-1 inline size-3" />联网搜索</Pill>}</div>
               <h1 className="break-all text-2xl font-semibold tracking-tight text-zinc-950 sm:text-3xl">{name}</h1>
@@ -84,7 +84,7 @@ export default async function AdminModelDetailPage({ searchParams }: { searchPar
             </div>
           </FormDialog>
         </div>
-        <div className="mt-7 grid grid-cols-2 gap-3 border-t border-violet-950/8 pt-5 sm:grid-cols-4">
+        <div className="mt-7 grid grid-cols-2 gap-3 border-t border-teal-950/8 pt-5 sm:grid-cols-4">
           <div className="rounded-2xl border border-white/80 bg-white/65 p-4"><p className="text-xs text-zinc-500">供应商映射</p><p className="mt-1 text-xl font-semibold tabular-nums">{suppliers.length}<span className="ml-1 text-sm font-normal text-zinc-500">家</span></p></div>
           <div className="rounded-2xl border border-white/80 bg-white/65 p-4"><p className="text-xs text-zinc-500">支持协议</p><p className="mt-1 text-xl font-semibold tabular-nums">{apiTypes.length}<span className="ml-1 text-sm font-normal text-zinc-500">种</span></p></div>
           <div className="col-span-2 rounded-2xl border border-white/80 bg-white/65 p-4 sm:col-span-2"><p className="mb-2 text-xs text-zinc-500">协议适配</p><div className="flex flex-wrap gap-1.5">{apiTypes.map((type) => <Pill key={type}>{API_TYPE_LABELS[type]}</Pill>)}</div></div>
@@ -103,9 +103,9 @@ export default async function AdminModelDetailPage({ searchParams }: { searchPar
             <section key={model.id} className="glass overflow-hidden">
               <header className="flex flex-col gap-5 border-b border-zinc-900/8 p-5 sm:p-6 lg:flex-row lg:items-start lg:justify-between">
                 <div className="flex min-w-0 items-start gap-3.5">
-                  <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500/12 to-sky-500/12 text-violet-700"><Server className="size-5" /></div>
+                  <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-600/12 to-amber-500/12 text-teal-700"><Server className="size-5" /></div>
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2"><h2 className="break-all text-base font-semibold">{provider.name}</h2><Pill className={provider.enabled ? "border-emerald-600/15 bg-emerald-500/8 text-emerald-700" : "border-amber-500/20 bg-amber-500/8 text-amber-700"}>{provider.enabled ? "供应商启用" : "供应商停用"}</Pill><Pill className={model.enabled ? "border-emerald-600/15 bg-emerald-500/8 text-emerald-700" : "border-amber-500/20 bg-amber-500/8 text-amber-700"}>{model.enabled ? "模型启用" : "模型停用"}</Pill>{offer.primary && <Pill className="border-violet-600/15 bg-violet-500/8 text-violet-700"><BadgeCheck className="mr-1 inline size-3" />优先路由</Pill>}</div>
+                    <div className="flex flex-wrap items-center gap-2"><h2 className="break-all text-base font-semibold">{provider.name}</h2><Pill className={provider.enabled ? "border-emerald-600/15 bg-emerald-500/8 text-emerald-700" : "border-amber-500/20 bg-amber-500/8 text-amber-700"}>{provider.enabled ? "供应商启用" : "供应商停用"}</Pill><Pill className={model.enabled ? "border-emerald-600/15 bg-emerald-500/8 text-emerald-700" : "border-amber-500/20 bg-amber-500/8 text-amber-700"}>{model.enabled ? "模型启用" : "模型停用"}</Pill>{offer.primary && <Pill className="border-teal-600/15 bg-teal-600/8 text-teal-700"><BadgeCheck className="mr-1 inline size-3" />优先路由</Pill>}</div>
                     <p className="mt-1.5 break-all text-xs text-zinc-500">上游模型 <code className="rounded bg-zinc-900/5 px-1.5 py-0.5 text-zinc-700">{model.upstreamModel || model.name}</code></p>
                     <div className="mt-3 flex flex-wrap gap-1.5">{(model.apiType ? [model.apiType] : provider.apiTypes).map((type) => <Pill key={type}>{API_TYPE_LABELS[type]}</Pill>)}{model.supportsWebSearch && <Pill>联网搜索</Pill>}{model.tagIds.length > 0 && <TagList ids={model.tagIds} tags={tagMap} />}</div>
                     <p className="mt-3 text-xs text-zinc-500">优先级 {model.priority} <span className="mx-1 text-zinc-300">·</span> 流量权重 {model.weight || "兜底"} <span className="mx-1 text-zinc-300">·</span> {model.billingMode === "credit" ? "积分" : `${model.currency ?? "未配置币种"} 计价`}</p>

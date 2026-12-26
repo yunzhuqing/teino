@@ -1,31 +1,66 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: var(--font-geist), ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-display: var(--font-space-grotesk), var(--font-ibm-plex), ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-sans: var(--font-ibm-plex), ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
 :root {
   color-scheme: light;
+  --surface-canvas: #f4f1ea;
+  --surface-canvas-deep: #ebe6db;
+  --surface-card: rgba(255, 253, 248, 0.78);
+  --surface-card-strong: rgba(255, 254, 250, 0.94);
+  --ink-primary: #181715;
+  --ink-secondary: #4c4841;
+  --ink-muted: #78716c;
+  --accent-primary: #0f766e;
+  --accent-primary-hover: #115e59;
+  --accent-primary-bright: #14b8a6;
+  --accent-primary-soft: rgba(15, 118, 110, 0.1);
+  --accent-signal: #c2410c;
+  --accent-signal-warm: #d97706;
+  --border-hairline: rgba(28, 25, 23, 0.09);
+  --border-strong: rgba(28, 25, 23, 0.15);
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+html {
+  scroll-behavior: smooth;
+}
 html,
 body {
   min-height: 100%;
 }
-
-body {
-  @apply bg-[#f6f7fb] text-zinc-900 antialiased;
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }
 
-/* 背景光斑：为磨砂玻璃提供可模糊的色彩 */
+body {
+  background-color: var(--surface-canvas);
+  color: var(--ink-primary);
+  @apply antialiased selection:bg-teal-600/18 selection:text-teal-950;
+}
+
+h1,
+h2,
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* 暖矿石氛围画布：翡翠青与琥珀铜的柔和自然光场 */
 .aurora {
   position: fixed;
   inset: 0;
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
-  background: linear-gradient(180deg, #fbfbff 0%, #f4f5fa 100%);
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgba(255, 253, 247, 0.9) 0%, transparent 60%),
+    linear-gradient(180deg, #f7f4ee 0%, #efeae0 58%, #e9e3d7 100%);
 }
 .aurora::before,
 .aurora::after,
@@ -33,42 +68,44 @@ body {
   content: "";
   position: absolute;
   border-radius: 9999px;
-  filter: blur(90px);
-  opacity: 0.35;
+  filter: blur(96px);
   will-change: transform;
 }
 .aurora::before {
-  width: 42rem;
-  height: 42rem;
-  left: -10rem;
-  top: -12rem;
-  background: radial-gradient(circle, #8b5cf6 0%, transparent 70%);
-  animation: drift 22s ease-in-out infinite alternate;
+  width: 44rem;
+  height: 44rem;
+  left: -12rem;
+  top: -14rem;
+  opacity: 0.28;
+  background: radial-gradient(circle, #0d9488 0%, rgba(13, 148, 136, 0.25) 45%, transparent 72%);
+  animation: drift 26s ease-in-out infinite alternate;
 }
 .aurora::after {
   width: 38rem;
   height: 38rem;
-  right: -12rem;
-  top: 20%;
-  background: radial-gradient(circle, #38bdf8 0%, transparent 70%);
-  opacity: 0.32;
-  animation: drift 26s ease-in-out infinite alternate-reverse;
+  right: -10rem;
+  top: 14%;
+  opacity: 0.22;
+  background: radial-gradient(circle, #d97706 0%, rgba(234, 88, 12, 0.22) 45%, transparent 72%);
+  animation: drift 32s ease-in-out infinite alternate-reverse;
 }
 .aurora span {
-  width: 34rem;
-  height: 34rem;
-  left: 30%;
-  bottom: -16rem;
-  background: radial-gradient(circle, #f472b6 0%, transparent 70%);
-  opacity: 0.26;
-  animation: drift 30s ease-in-out infinite alternate;
+  width: 36rem;
+  height: 36rem;
+  left: 34%;
+  bottom: -18rem;
+  opacity: 0.2;
+  background: radial-gradient(circle, #059669 0%, rgba(15, 118, 110, 0.2) 45%, transparent 72%);
+  animation: drift 28s ease-in-out infinite alternate;
 }
+/* 极轻的纸张微颗粒感，为暖色面板提供触感层次 */
 .aurora i {
   position: absolute;
   inset: 0;
-  background-image: radial-gradient(rgba(15, 23, 42, 0.05) 1px, transparent 1px);
-  background-size: 24px 24px;
-  mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+  opacity: 0.45;
+  background-image: radial-gradient(rgba(28, 25, 23, 0.055) 0.75px, transparent 0.75px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 35%, black 20%, transparent 78%);
 }
 
 @keyframes drift {
@@ -76,8 +113,117 @@ body {
     transform: translate3d(0, 0, 0) scale(1);
   }
   to {
-    transform: translate3d(6rem, 4rem, 0) scale(1.15);
+    transform: translate3d(4.5rem, 3rem, 0) scale(1.12);
   }
+}
+
+/* 首页与卡片序列入场动效 */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.animate-rise {
+  animation: rise-in 0.56s var(--ease-out-expo) backwards;
+  animation-delay: calc(var(--stagger, 0) * 55ms);
+}
+
+/* 进度条横向平滑展开 */
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+.animate-bar {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: bar-grow 0.75s var(--ease-out-expo) backwards;
+  animation-delay: calc(var(--stagger, 0) * 65ms + 180ms);
+}
+
+/* 路由拓扑光脉冲沿贝塞尔路径流动 */
+@keyframes flow-stream {
+  from {
+    stroke-dashoffset: 240;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.flow-track {
+  stroke-dasharray: 6 10;
+  animation: flow-stream 6.5s linear infinite;
+}
+.flow-pulse {
+  stroke-dasharray: 28 212;
+  animation: flow-stream 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.flow-pulse-slow {
+  stroke-dasharray: 22 218;
+  animation: flow-stream 4.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes core-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.14);
+    opacity: 0.12;
+  }
+}
+.core-breathe {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: core-breathe 3.6s ease-in-out infinite;
+}
+
+@keyframes stage-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.stage-enter {
+  animation: stage-enter 0.38s var(--ease-out-expo) both;
+}
+
+@keyframes scan-sweep {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+.scan-sweep {
+  animation: scan-sweep 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes playhead-glide {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(352px);
+  }
+}
+.playhead-glide {
+  animation: playhead-glide 5.5s linear infinite;
 }
 
 /* 侧边栏：首次进入时菜单项依次滑入（--i 为序号） */
@@ -88,11 +234,11 @@ body {
   }
 }
 .nav-in {
-  animation: nav-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: nav-in 0.4s var(--ease-out-expo) backwards;
   animation-delay: calc(var(--i, 0) * 22ms);
 }
 
-/* 侧边栏：等待页面数据时，被点击的菜单项上扫过一道光 */
+/* 侧边栏：等待页面数据时，被点击的菜单项上扫过一道翡翠青微光 */
 .nav-sweep {
   position: absolute;
   inset: 0;
@@ -104,7 +250,7 @@ body {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(139, 92, 246, 0.22), transparent);
+  background: linear-gradient(90deg, transparent, rgba(15, 118, 110, 0.2), transparent);
   transform: translateX(-100%);
   opacity: 0;
 }
@@ -121,8 +267,17 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .aurora::before,
   .aurora::after,
-  .aurora span {
-    animation: none;
+  .aurora span,
+  .animate-rise,
+  .animate-bar,
+  .flow-track,
+  .flow-pulse,
+  .flow-pulse-slow,
+  .core-breathe,
+  .stage-enter,
+  .scan-sweep,
+  .playhead-glide {
+    animation: none !important;
   }
   [data-sidebar],
   [data-sidebar] * {
@@ -131,30 +286,30 @@ body {
   }
 }
 
-/* 浅色磨砂玻璃：白色半透明面板 + 白色高光描边 + 极淡的深色外圈提供轮廓 */
+/* 暖象牙纸质磨砂面板：柔和半透明基底 + 暖石描边 + 顶部细微高光 */
 @utility glass {
-  @apply rounded-2xl border border-white/60 bg-white/55 ring-1 ring-zinc-900/5 shadow-[0_10px_30px_-12px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-xl;
+  @apply rounded-2xl border border-stone-900/8 bg-[#fffdf8]/78 ring-1 ring-white/70 shadow-[0_12px_32px_-16px_rgba(28,25,23,0.16),0_1px_2px_rgba(28,25,23,0.04),inset_0_1px_0_rgba(255,255,255,0.92)] backdrop-blur-xl;
 }
 @utility glass-strong {
-  @apply rounded-2xl border border-white/70 bg-white/85 ring-1 ring-zinc-900/10 shadow-[0_30px_70px_-20px_rgba(15,23,42,0.32),inset_0_1px_0_rgba(255,255,255,1)] backdrop-blur-2xl;
+  @apply rounded-2xl border border-stone-900/10 bg-[#fffefa]/92 ring-1 ring-white/80 shadow-[0_28px_64px_-22px_rgba(28,25,23,0.26),0_2px_6px_rgba(28,25,23,0.05),inset_0_1px_0_rgba(255,255,255,1)] backdrop-blur-2xl;
 }
 @utility input {
-  @apply w-full rounded-xl border border-zinc-900/10 bg-white/70 px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 transition outline-none focus:border-violet-500/50 focus:bg-white focus:ring-4 focus:ring-violet-500/15;
+  @apply w-full rounded-xl border border-stone-900/12 bg-white/80 px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 transition outline-none focus:border-teal-700/55 focus:bg-white focus:ring-4 focus:ring-teal-700/14;
 }
 @utility label {
-  @apply mb-1.5 block text-xs font-medium tracking-wide text-zinc-500;
+  @apply mb-1.5 block text-xs font-medium tracking-wide text-stone-500;
 }
 @utility btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition outline-none focus-visible:ring-4 focus-visible:ring-violet-500/25 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition duration-200 outline-none focus-visible:ring-4 focus-visible:ring-teal-700/25 disabled:cursor-not-allowed disabled:opacity-50;
 }
 @utility btn-primary {
-  @apply btn bg-gradient-to-br from-violet-500 to-indigo-500 text-white shadow-lg shadow-violet-500/25 hover:from-violet-600 hover:to-indigo-600 hover:shadow-violet-500/35;
+  @apply btn bg-gradient-to-br from-teal-700 to-teal-800 text-white shadow-[0_8px_22px_-8px_rgba(15,118,110,0.55),inset_0_1px_0_rgba(255,255,255,0.2)] hover:-translate-y-px hover:from-teal-800 hover:to-teal-900 hover:shadow-[0_12px_26px_-8px_rgba(15,118,110,0.62)] active:translate-y-0;
 }
 @utility btn-ghost {
-  @apply btn border border-zinc-900/10 bg-white/60 text-zinc-700 hover:border-zinc-900/15 hover:bg-white hover:text-zinc-900;
+  @apply btn border border-stone-900/12 bg-[#fffdf8]/80 text-stone-700 hover:border-stone-900/20 hover:bg-white hover:text-stone-950;
 }
 @utility btn-icon {
-  @apply inline-flex size-8 items-center justify-center rounded-lg text-zinc-500 transition outline-none hover:bg-zinc-900/5 hover:text-zinc-900 focus-visible:ring-2 focus-visible:ring-violet-500/40;
+  @apply inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-stone-500 transition outline-none hover:bg-stone-900/6 hover:text-stone-900 focus-visible:ring-2 focus-visible:ring-teal-700/40;
 }
 
 @layer components {
@@ -162,27 +317,27 @@ body {
     @apply w-full text-left text-sm;
   }
   .table th {
-    @apply border-b border-zinc-900/10 px-4 py-3 text-xs font-medium tracking-wide text-zinc-500;
+    @apply border-b border-stone-900/10 px-4 py-3 text-xs font-medium tracking-wide text-stone-500;
   }
   .table td {
-    @apply border-b border-zinc-900/5 px-4 py-3 align-middle;
+    @apply border-b border-stone-900/6 px-4 py-3 align-middle;
   }
   .table tbody tr {
-    @apply transition-colors hover:bg-white/60;
+    @apply transition-colors hover:bg-teal-950/[0.025];
   }
 }
 
 dialog::backdrop {
-  background: rgba(15, 23, 42, 0.28);
+  background: rgba(24, 23, 21, 0.34);
   backdrop-filter: blur(6px);
 }
 dialog[open] {
-  animation: pop 0.18s ease-out;
+  animation: pop 0.2s var(--ease-out-expo);
 }
 @keyframes pop {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.98);
+    transform: translateY(10px) scale(0.98);
   }
   to {
     opacity: 1;

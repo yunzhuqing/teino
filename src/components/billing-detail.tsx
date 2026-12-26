@@ -31,13 +31,13 @@ export function BillingDetail(props: BillingDetailProps) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="text-xs text-violet-600 underline decoration-dotted underline-offset-2 hover:text-violet-800">
+      <button type="button" onClick={() => setOpen(true)} className="cursor-pointer text-xs text-teal-700 underline decoration-dotted underline-offset-2 hover:text-teal-900">
         明细
       </button>
       <dialog
         ref={dialogRef}
         // 必须用 showModal()：直接写 open 属性不会进入 top-layer，弹窗会被当成普通元素内联撑在表格里
-        className="glass-strong m-auto w-[calc(100%-2rem)] max-w-lg p-0 text-zinc-900"
+        className="glass-strong m-auto w-[calc(100%-2rem)] max-w-lg p-0 text-stone-900"
         onClick={(e) => {
           if (e.target === e.currentTarget) dialogRef.current?.close();
         }}
@@ -83,12 +83,12 @@ function DetailBody(props: BillingDetailProps & { onClose: () => void }) {
 
   return (
     <div ref={ref}>
-      <div className="flex items-start justify-between gap-4 border-b border-zinc-900/10 px-6 py-4">
+      <div className="flex items-start justify-between gap-4 border-b border-stone-900/10 px-6 py-4">
         <div>
           <h2 className="text-base font-semibold">计费明细</h2>
-          <p className="mt-0.5 font-mono text-xs text-zinc-500">
+          <p className="mt-0.5 font-mono text-xs text-stone-500">
             {props.model}
-            {props.providerName ? <span className="text-zinc-400"> · {props.providerName}</span> : null}
+            {props.providerName ? <span className="text-stone-400"> · {props.providerName}</span> : null}
           </p>
         </div>
         <button type="button" onClick={onClose} className="btn-icon -mr-2" aria-label="关闭">
@@ -104,17 +104,17 @@ function DetailBody(props: BillingDetailProps & { onClose: () => void }) {
         ) : null}
 
         {!snap ? (
-          <p className="rounded-xl border border-dashed border-zinc-900/15 px-3 py-6 text-center text-xs leading-relaxed text-zinc-500">
+          <p className="rounded-xl border border-dashed border-stone-900/15 px-3 py-6 text-center text-xs leading-relaxed text-stone-500">
             这条请求没有计费记录，因此没有单价明细。
             <br />
             常见原因：计费开关未开启、模型未配价格档，或主货币缺少积分汇率。
           </p>
         ) : (
           <>
-            <div className="overflow-x-auto rounded-xl border border-zinc-900/10">
+            <div className="overflow-x-auto rounded-xl border border-stone-900/10">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="border-b border-zinc-900/10 text-zinc-500">
+                  <tr className="border-b border-stone-900/10 text-stone-500">
                     <th className="px-3 py-2 text-left font-medium">计费维度</th>
                     <th className="px-3 py-2 text-right font-medium">{isRuleBased ? "用量" : imageBilling ? "张数" : "Token"}</th>
                     <th className="px-3 py-2 text-right font-medium">{isRuleBased ? "单价" : imageBilling ? "单价 / 张" : "单价 /M"}</th>
@@ -123,7 +123,7 @@ function DetailBody(props: BillingDetailProps & { onClose: () => void }) {
                 </thead>
                 <tbody>
                   {snap.breakdown.map((b, idx) => (
-                    <tr key={`${b.kind}-${idx}`} className={`border-b border-zinc-900/5 last:border-0 ${b.tokens ? "" : "text-zinc-400"}`}>
+                    <tr key={`${b.kind}-${idx}`} className={`border-b border-stone-900/5 last:border-0 ${b.tokens ? "" : "text-stone-400"}`}>
                       <td className="px-3 py-2">{b.label ?? BREAKDOWN_LABELS[b.kind] ?? b.kind}</td>
                       <td className="px-3 py-2 text-right tabular-nums">{isRuleBased ? formatQty(b) : formatNumber(b.tokens)}</td>
                       <td className="px-3 py-2 text-right font-mono tabular-nums">{isRuleBased ? formatUnitPrice(b) : b.unitPrice}</td>
@@ -132,7 +132,7 @@ function DetailBody(props: BillingDetailProps & { onClose: () => void }) {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t border-zinc-900/10 text-zinc-800">
+                  <tr className="border-t border-stone-900/10 text-stone-800">
                     <td className="px-3 py-2" colSpan={3}>
                       合计
                       {multiplier !== 1 ? <span className="ml-1 text-amber-700">× {multiplier} 倍</span> : null}
@@ -149,7 +149,7 @@ function DetailBody(props: BillingDetailProps & { onClose: () => void }) {
                 <Line label="命中规则">
                   <span className="inline-flex flex-wrap justify-end gap-1">
                     {snap.matchedRules.map((r, i) => (
-                      <span key={`${r}-${i}`} className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[11px] text-violet-700">
+                      <span key={`${r}-${i}`} className="rounded-md bg-teal-700/10 px-1.5 py-0.5 text-[11px] text-teal-800">
                         {r}
                       </span>
                     ))}
@@ -165,7 +165,8 @@ function DetailBody(props: BillingDetailProps & { onClose: () => void }) {
                 <>
                   <Line label="原币费用">
                     {money(props.costOriginal, snap.currency)}
-                    <span className="ml-1.5 text-zinc-500">汇率 ×{snap.rateToBase ?? "—"}</span>                  </Line>
+                    <span className="ml-1.5 text-stone-500">汇率 ×{snap.rateToBase ?? "—"}</span>
+                  </Line>
                   <Line label="折主货币">{snap.amountBase ? money(snap.amountBase, snap.baseCurrency) : "—"}</Line>
                   <Line label="积分汇率">
                     {snap.creditRate ? (
@@ -180,8 +181,8 @@ function DetailBody(props: BillingDetailProps & { onClose: () => void }) {
               ) : null}
 
               <Line label="扣除积分">
-                <span className="text-violet-700">{formatCreditAmount(props.creditsCharged)}</span>
-                {props.balanceAfter !== null ? <span className="ml-1.5 text-zinc-500">扣后余额 {formatCreditAmount(props.balanceAfter)}</span> : null}
+                <span className="text-teal-800">{formatCreditAmount(props.creditsCharged)}</span>
+                {props.balanceAfter !== null ? <span className="ml-1.5 text-stone-500">扣后余额 {formatCreditAmount(props.balanceAfter)}</span> : null}
               </Line>
             </dl>
           </>

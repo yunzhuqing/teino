@@ -62,7 +62,7 @@ export function PriceTiersEditor({
         <button type="button" className="btn-ghost h-8 px-2.5 text-xs" onClick={() => add()}><Plus className="size-4" />添加档位</button>
       </div>
       {rows.length === 0 ? (
-        <button type="button" onClick={() => add()} className="flex w-full flex-col items-center gap-1.5 rounded-xl border border-dashed border-violet-300 bg-violet-50/60 py-5 text-sm font-medium text-violet-700 hover:bg-violet-50">
+        <button type="button" onClick={() => add()} className="flex w-full flex-col items-center gap-1.5 rounded-xl border border-dashed border-teal-300 bg-teal-50/60 py-5 text-sm font-medium text-teal-700 hover:bg-teal-50">
           <span className="flex items-center gap-1"><Plus className="size-4" />设置{image ? "图片" : "Token"}单价</span>
           <span className="text-xs font-normal text-zinc-500">未配置价格档时，该模型不计费</span>
         </button>

@@ -91,7 +91,7 @@ export function Conditions({ when, onChange }: { when?: BillingCondition; onChan
   const any = when && "any" in when;
   const list = !when ? [] : "all" in when ? when.all : "any" in when ? when.any : [when];
   if (!list.every((c): c is Atom => "field" in c)) {
-    return <p className="text-xs text-violet-700">{conditionSummary(when)}（嵌套条件请在 JSON 中编辑）</p>;
+    return <p className="text-xs text-teal-700">{conditionSummary(when)}（嵌套条件请在 JSON 中编辑）</p>;
   }
   function change(next: Atom[]) {
     onChange(next.length === 0 ? undefined : next.length === 1 ? next[0] : any ? { any: next } : { all: next });
@@ -102,12 +102,12 @@ export function Conditions({ when, onChange }: { when?: BillingCondition; onChan
         <span className="font-medium text-zinc-800">匹配条件</span>
         {!list.length && <span>所有请求均适用</span>}
         {list.length > 1 && (
-          <select className="rounded-md bg-violet-50 px-2 py-1 font-medium text-violet-700" aria-label="条件组合" value={any ? "any" : "all"}
+          <select className="rounded-md bg-teal-50 px-2 py-1 font-medium text-teal-700" aria-label="条件组合" value={any ? "any" : "all"}
             onChange={(e) => onChange(e.target.value === "all" ? { all: list } : { any: list })}>
             <option value="all">全部满足（且）</option><option value="any">任一满足（或）</option>
           </select>
         )}
-        <button type="button" className="ml-auto inline-flex items-center gap-1 py-1 font-medium text-violet-700 hover:underline"
+        <button type="button" className="ml-auto inline-flex items-center gap-1 py-1 font-medium text-teal-700 hover:underline"
           onClick={() => change([...list, { field: list.some((c) => c.field === "resolution") ? "quality" : "resolution", op: "eq", value: "" }])}>
           <Plus className="size-3.5" />添加条件
         </button>

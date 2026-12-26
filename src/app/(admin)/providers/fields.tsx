@@ -68,9 +68,9 @@ export function ProviderFields({ provider, tags }: { provider?: ProviderValue; t
         <span className="label">支持的 API 类型</span>
         <div className="grid gap-2 sm:grid-cols-3">
           {API_TYPES.map((t) => (
-            <label key={t} className="flex cursor-pointer flex-col gap-1 rounded-xl border border-zinc-900/10 bg-white/60 p-3 transition has-checked:border-violet-500/40 has-checked:bg-violet-500/10">
+            <label key={t} className="flex cursor-pointer flex-col gap-1 rounded-xl border border-zinc-900/10 bg-white/60 p-3 transition has-checked:border-teal-600/40 has-checked:bg-teal-600/10">
               <span className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="apiTypes" value={t} defaultChecked={provider ? provider.apiTypes.includes(t) : t === "openai_chat"} className="size-4 accent-violet-500" />
+                <input type="checkbox" name="apiTypes" value={t} defaultChecked={provider ? provider.apiTypes.includes(t) : t === "openai_chat"} className="size-4 accent-teal-600" />
                 {API_TYPE_LABELS[t]}
               </span>
               <span className="font-mono text-[10px] text-zinc-500">{API_TYPE_HINTS[t]}</span>
@@ -89,7 +89,7 @@ export function ProviderFields({ provider, tags }: { provider?: ProviderValue; t
         <TagPicker tags={tags} defaultValue={provider?.tagIds} />
       </div>
       <label className="flex items-center gap-2 text-sm text-zinc-700">
-        <input type="checkbox" name="enabled" defaultChecked={provider?.enabled ?? true} className="size-4 accent-violet-500" />
+        <input type="checkbox" name="enabled" defaultChecked={provider?.enabled ?? true} className="size-4 accent-teal-600" />
         启用
       </label>
     </>
@@ -167,7 +167,7 @@ export function ModelFields({
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">基本信息</h3>
         <label className="flex items-center gap-2 text-sm text-zinc-700">
-          <input type="checkbox" name="enabled" defaultChecked={model?.enabled ?? true} className="size-4 accent-violet-500" />
+          <input type="checkbox" name="enabled" defaultChecked={model?.enabled ?? true} className="size-4 accent-teal-600" />
           启用模型
         </label>
       </div>
@@ -192,12 +192,12 @@ export function ModelFields({
           </select>
         </label>
       </div>
-      <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-zinc-900/10 bg-white/60 p-3 transition has-checked:border-violet-500/40 has-checked:bg-violet-500/10">
+      <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-zinc-900/10 bg-white/60 p-3 transition has-checked:border-teal-600/40 has-checked:bg-teal-600/10">
         <input
           name="supportsWebSearch"
           type="checkbox"
           defaultChecked={model?.supportsWebSearch ?? false}
-          className="mt-0.5 size-4 accent-violet-500"
+          className="mt-0.5 size-4 accent-teal-600"
         />
         <span>
           <span className="block text-sm text-zinc-800">支持联网搜索</span>
@@ -213,7 +213,7 @@ export function ModelFields({
           <div className="flex rounded-xl bg-zinc-900/5 p-1" role="group" aria-label="计价模式">
             {[{ rules: false, label: "标准价格档", Icon: Layers }, { rules: true, label: "条件计费", Icon: ListFilter }].map(({ rules, label, Icon }) => (
               <button key={label} type="button" aria-pressed={useRules === rules} onClick={() => setUseRules(rules)}
-                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-zinc-600 transition hover:text-violet-700 aria-pressed:bg-white aria-pressed:text-violet-700 aria-pressed:shadow-sm">
+                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-zinc-600 transition hover:text-teal-700 aria-pressed:bg-white aria-pressed:text-teal-700 aria-pressed:shadow-sm">
                 <Icon className="size-4" />{label}
               </button>
             ))}

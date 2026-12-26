@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   Activity,
   BookOpen,
+  Bot,
   Boxes,
   ChevronsLeft,
   Clapperboard,
@@ -13,9 +14,11 @@ import {
   ImagePlus,
   KeyRound,
   LayoutDashboard,
+  LayoutTemplate,
   LogOut,
   Server,
   Sparkles,
+  Table2,
   Tags,
   Users,
   type LucideIcon,
@@ -27,16 +30,18 @@ import { SIDEBAR_COLLAPSED_COOKIE } from "@/lib/sidebar-cookie";
 type NavItem = { href: string; label: string; icon: LucideIcon; soon?: boolean };
 type NavGroup = { title: string; items: NavItem[] };
 
-/** 图片、视频入口在管理端与控制台共用同一套页面，只是路径前缀不同 */
+/** 图片、视频、页面、表格与 Agent 入口在管理端与控制台共用同一套页面，只是路径前缀不同 */
 function mediaGroups(prefix: string): NavGroup[] {
   return [
     {
-      title: "图片",
-      items: [{ href: `${prefix}/images`, label: "图片创作", icon: ImagePlus }],
-    },
-    {
-      title: "视频",
-      items: [{ href: `${prefix}/videos/generate`, label: "视频生成", icon: Clapperboard, soon: true }],
+      title: "AI 创作",
+      items: [
+        { href: `${prefix}/images`, label: "图片创作", icon: ImagePlus },
+        { href: `${prefix}/videos/generate`, label: "视频生成", icon: Clapperboard, soon: true },
+        { href: `${prefix}/pages`, label: "页面生成", icon: LayoutTemplate, soon: true },
+        { href: `${prefix}/sheets`, label: "表格生成", icon: Table2, soon: true },
+        { href: `${prefix}/agents`, label: "Agent 智能体", icon: Bot, soon: true },
+      ],
     },
   ];
 }
@@ -212,7 +217,7 @@ function Sidebar({ variant, account, collapsed, onToggle }: { variant: NavVarian
     className: `transition-[opacity,translate] duration-200 ${collapsed ? "pointer-events-none -translate-x-1 opacity-0" : "opacity-100"}`,
     style: { transitionDelay: collapsed ? "0ms" : `${80 + i * 18}ms` },
   });
-  const row = "group/item relative flex h-9 w-full items-center gap-3 rounded-xl px-4 text-sm whitespace-nowrap outline-none transition-[color,background-color,scale] active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-violet-500/40";
+  const row = "group/item relative flex h-9 w-full cursor-pointer items-center gap-3 rounded-xl px-4 text-sm whitespace-nowrap outline-none transition-[color,background-color,scale] active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-teal-700/40";
   let order = 0;
 
   return (
@@ -226,12 +231,12 @@ function Sidebar({ variant, account, collapsed, onToggle }: { variant: NavVarian
         onBlur={(e) => leftContainer(e) && fadeOut(tipRef.current)}
       >
         <Link href={nav.home} data-tip="Teino" className="group/logo mb-5 flex items-center gap-2.5 px-1.5 pt-1">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-sky-500 shadow-lg shadow-violet-500/30 transition-[scale,rotate,box-shadow] duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover/logo:scale-105 group-hover/logo:rotate-[18deg] group-hover/logo:shadow-violet-500/50">
-            <Sparkles className="size-4.5 text-white" />
+          <div className="relative flex size-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-700 via-teal-800 to-emerald-900 shadow-[0_8px_20px_-6px_rgba(15,118,110,0.55)] ring-1 ring-inset ring-white/15 transition-[scale,rotate,box-shadow] duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover/logo:scale-105 group-hover/logo:rotate-[12deg] group-hover/logo:shadow-[0_10px_24px_-6px_rgba(15,118,110,0.65)]">
+            <Sparkles className="size-4.5 text-amber-200" />
           </div>
           <div className={`leading-tight whitespace-nowrap ${fade(0).className}`} style={fade(0).style}>
-            <div className="text-sm font-semibold">Teino</div>
-            <div className="text-[11px] text-zinc-500">{nav.subtitle}</div>
+            <div className="font-display text-sm font-semibold tracking-tight text-stone-900">Teino</div>
+            <div className="text-[11px] text-stone-500">{nav.subtitle}</div>
           </div>
         </Link>
 
@@ -245,18 +250,18 @@ function Sidebar({ variant, account, collapsed, onToggle }: { variant: NavVarian
           onBlur={(e) => leftContainer(e) && fadeOut(hoverRef.current)}
           onScroll={() => fadeOut(tipRef.current)}
         >
-          <div ref={hoverRef} aria-hidden className="pointer-events-none absolute inset-x-1 top-0 -z-10 h-9 rounded-xl bg-white/60 opacity-0" />
+          <div ref={hoverRef} aria-hidden className="pointer-events-none absolute inset-x-1 top-0 -z-10 h-9 rounded-xl bg-stone-900/[0.045] opacity-0" />
           {nav.groups.map((group, gi) => {
             const headerOrder = order++;
             return (
               <div key={group.title} className="flex flex-col gap-1">
                 {/* 标题与折叠后的分隔线占同样的高度，切换时菜单项不会上下跳 */}
                 <div className={`nav-in relative shrink-0 ${gi === 0 ? "h-6" : "h-8"}`} style={{ "--i": headerOrder } as CSSProperties}>
-                  <span className={`absolute bottom-1 left-4 text-[11px] font-medium tracking-wide whitespace-nowrap text-zinc-400 ${fade(headerOrder).className}`} style={fade(headerOrder).style}>
+                  <span className={`absolute bottom-1 left-4 text-[11px] font-medium tracking-wider uppercase whitespace-nowrap text-stone-400 ${fade(headerOrder).className}`} style={fade(headerOrder).style}>
                     {group.title}
                   </span>
                   {gi > 0 ? (
-                    <span className={`absolute inset-x-3 top-1/2 h-px bg-zinc-900/10 transition-[opacity,scale] duration-300 ${collapsed ? "scale-x-100 opacity-100" : "scale-x-0 opacity-0"}`} />
+                    <span className={`absolute inset-x-3 top-1/2 h-px bg-stone-900/10 transition-[opacity,scale] duration-300 ${collapsed ? "scale-x-100 opacity-100" : "scale-x-0 opacity-0"}`} />
                   ) : null}
                 </div>
                 {group.items.map(({ href, label, icon: Icon, soon }) => {
@@ -270,23 +275,23 @@ function Sidebar({ variant, account, collapsed, onToggle }: { variant: NavVarian
                       data-tip={soon ? `${label} · 即将上线` : label}
                       aria-current={active ? "page" : undefined}
                       onNavigate={() => setClicked({ href, from: pathname })}
-                      className={`nav-in ${row} ${active ? "text-zinc-900" : "text-zinc-600 hover:text-zinc-900"}`}
+                      className={`nav-in ${row} ${active ? "font-medium text-teal-950" : "text-stone-600 hover:text-stone-950"}`}
                       style={{ "--i": i } as CSSProperties}
                     >
                       {active ? (
-                        <span data-pill aria-hidden className="absolute inset-0 -z-10 rounded-xl bg-white/90 ring-1 ring-zinc-900/10 shadow-[0_4px_14px_-6px_rgba(15,23,42,0.25)]">
-                          <span className="absolute top-1/2 left-0 h-4 w-[3px] -translate-y-1/2 rounded-full bg-gradient-to-b from-violet-500 to-sky-400 shadow-[0_0_10px_1px] shadow-violet-500/60" />
+                        <span data-pill aria-hidden className="absolute inset-0 -z-10 rounded-xl bg-white/95 ring-1 ring-teal-900/10 shadow-[0_6px_16px_-8px_rgba(15,118,110,0.28)]">
+                          <span className="absolute top-1/2 left-0 h-4 w-[3px] -translate-y-1/2 rounded-full bg-gradient-to-b from-teal-600 to-amber-500 shadow-[0_0_10px_1px] shadow-teal-600/45" />
                         </span>
                       ) : null}
                       <PendingSweep />
                       <Icon
-                        className={`size-4 shrink-0 transition-[scale,color] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover/item:scale-115 ${active ? "text-violet-600" : ""}`}
+                        className={`size-4 shrink-0 transition-[scale,color] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover/item:scale-115 ${active ? "text-teal-700" : "text-stone-500 group-hover/item:text-teal-700"}`}
                       />
                       <span className={`truncate ${fade(i).className}`} style={fade(i).style}>
                         {label}
                       </span>
                       {soon ? (
-                        <span className={`ml-auto shrink-0 rounded-md bg-zinc-900/5 px-1.5 py-0.5 text-[10px] text-zinc-500 ${fade(i).className}`} style={fade(i).style}>
+                        <span className={`ml-auto shrink-0 rounded-md bg-stone-900/6 px-1.5 py-0.5 text-[10px] text-stone-500 ${fade(i).className}`} style={fade(i).style}>
                           即将上线
                         </span>
                       ) : null}
@@ -298,13 +303,13 @@ function Sidebar({ variant, account, collapsed, onToggle }: { variant: NavVarian
           })}
         </nav>
 
-        <div className="mt-2 flex flex-col gap-1 border-t border-zinc-900/5 pt-2">
+        <div className="mt-2 flex flex-col gap-1 border-t border-stone-900/8 pt-2">
           {account ? (
             <div data-tip={account} title={collapsed ? undefined : account} className="flex h-9 items-center gap-3 px-3">
-              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-violet-500 to-sky-500 text-[11px] font-semibold text-white uppercase">
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-teal-700 to-amber-600 text-[11px] font-semibold text-white uppercase">
                 {account[0]}
               </span>
-              <span className={`truncate text-xs text-zinc-500 ${fade(order).className}`} style={fade(order).style}>
+              <span className={`truncate text-xs text-stone-500 ${fade(order).className}`} style={fade(order).style}>
                 {account}
               </span>
             </div>
@@ -315,7 +320,7 @@ function Sidebar({ variant, account, collapsed, onToggle }: { variant: NavVarian
             data-tip="展开侧边栏"
             aria-label={collapsed ? "展开侧边栏" : "收起侧边栏"}
             aria-expanded={!collapsed}
-            className={`${row} text-zinc-600 hover:bg-white/70 hover:text-zinc-900`}
+            className={`${row} text-stone-600 hover:bg-white/75 hover:text-stone-950`}
           >
             <ChevronsLeft className={`size-4 shrink-0 transition-transform duration-300 ${collapsed ? "rotate-180" : ""}`} />
             <span className={fade(order).className} style={fade(order).style}>
@@ -323,7 +328,7 @@ function Sidebar({ variant, account, collapsed, onToggle }: { variant: NavVarian
             </span>
           </button>
           <form action={logout}>
-            <button type="submit" data-tip="退出登录" className={`${row} text-zinc-600 hover:bg-white/70 hover:text-zinc-900`}>
+            <button type="submit" data-tip="退出登录" className={`${row} text-stone-600 hover:bg-white/75 hover:text-stone-950`}>
               <LogOut className="size-4 shrink-0 transition-transform duration-300 group-hover/item:translate-x-0.5" />
               <span className={fade(order).className} style={fade(order).style}>
                 退出登录
@@ -332,7 +337,7 @@ function Sidebar({ variant, account, collapsed, onToggle }: { variant: NavVarian
           </form>
         </div>
       </aside>
-      <div ref={tipRef} aria-hidden className="pointer-events-none fixed top-0 left-0 z-50 rounded-lg bg-zinc-900/90 px-2.5 py-1 text-xs whitespace-nowrap text-white opacity-0 shadow-lg backdrop-blur" />
+      <div ref={tipRef} aria-hidden className="pointer-events-none fixed top-0 left-0 z-50 rounded-lg bg-stone-900/95 px-2.5 py-1 text-xs whitespace-nowrap text-stone-50 opacity-0 shadow-lg backdrop-blur" />
     </div>
   );
 }
@@ -351,13 +356,13 @@ export function MobileNav({ variant = "admin" }: { variant?: NavVariant }) {
       {nav.groups.flatMap((group) => group.items).map(({ href, label }) => {
         const active = isActive(href, nav.home, pathname);
         return (
-          <Link key={href} href={href} className={`shrink-0 rounded-lg px-3 py-1.5 text-xs ${active ? "bg-white/90 text-zinc-900 ring-1 ring-zinc-900/10" : "text-zinc-500"}`}>
+          <Link key={href} href={href} className={`shrink-0 rounded-lg px-3 py-1.5 text-xs transition ${active ? "bg-white font-medium text-teal-900 ring-1 ring-teal-900/12 shadow-xs" : "text-stone-500 hover:text-stone-900"}`}>
             {label}
           </Link>
         );
       })}
       <form action={logout} className="ml-auto shrink-0">
-        <button type="submit" className="rounded-lg px-3 py-1.5 text-xs text-zinc-500">
+        <button type="submit" className="cursor-pointer rounded-lg px-3 py-1.5 text-xs text-stone-500 hover:text-stone-900">
           退出
         </button>
       </form>

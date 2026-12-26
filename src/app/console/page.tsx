@@ -1,5 +1,8 @@
+import type { CSSProperties } from "react";
 import Link from "next/link";
-import { Activity, BarChart3, Coins, KeyRound, Wallet, Zap } from "lucide-react";
+import { Activity, ArrowUpRight, BarChart3, Coins, KeyRound, Wallet, Zap } from "lucide-react";
+import { AnimatedCounter, SuccessRateRing } from "@/components/home-motion";
+import { StudioLaunchpad } from "@/components/studio-launchpad";
 import { EmptyState, formatCreditAmount, formatMoney, formatNumber, PageHeader } from "@/components/ui";
 import { getMyUsage, type UsageBucket } from "@/lib/console";
 import { parseDateRange } from "@/lib/date-range";
@@ -15,38 +18,92 @@ export default async function UsagePage({ searchParams }: { searchParams: Search
   const successRate = total.requests ? Math.round((total.success / total.requests) * 1000) / 10 : null;
   const rangeQuery = { from: range.from, to: range.to };
 
-  const metrics = [
-    { label: `费用${baseCurrency ? `（${baseCurrency}）` : ""}`, value: formatMoney(total.cost, baseCurrency), icon: Coins, tone: "text-amber-500" },
-    { label: "扣除积分", value: formatCreditAmount(total.credits), icon: Coins, tone: "text-violet-500" },
-    { label: "请求数", value: formatNumber(total.requests), icon: Activity, tone: "text-sky-500" },
-    { label: "成功率", value: successRate == null ? "—" : `${successRate}%`, icon: Zap, tone: "text-emerald-500" },
-    { label: "Tokens（入 / 出）", value: `${formatNumber(total.inputTokens)} / ${formatNumber(total.outputTokens)}`, icon: BarChart3, tone: "text-pink-500" },
-    { label: "缓存（命中 / 创建）", value: `${formatNumber(total.cacheReadTokens)} / ${formatNumber(total.cacheWriteTokens)}`, icon: BarChart3, tone: "text-sky-500" },
-    { label: "Key 余额合计（积分）", value: formatCreditAmount(usage.balance), icon: Wallet, tone: "text-emerald-500", href: "/console/keys" },
+  const secondaryMetrics = [
+    { label: "扣除积分", value: formatCreditAmount(total.credits), icon: Coins, tone: "text-amber-700 bg-amber-600/12" },
+    { label: "Tokens（入 / 出）", value: `${formatNumber(total.inputTokens)} / ${formatNumber(total.outputTokens)}`, icon: BarChart3, tone: "text-teal-700 bg-teal-700/10" },
+    { label: "缓存（命中 / 创建）", value: `${formatNumber(total.cacheReadTokens)} / ${formatNumber(total.cacheWriteTokens)}`, icon: BarChart3, tone: "text-sky-700 bg-sky-700/10" },
+    { label: "Key 余额合计（积分）", value: formatCreditAmount(usage.balance), icon: Wallet, tone: "text-emerald-700 bg-emerald-700/10", href: "/console/keys" },
   ];
 
   return (
     <>
-      <PageHeader title="用量" description="按 API Key 与模型统计的费用和 token 用量（日期按北京时间，费用已折算为主货币）" />
+      <PageHeader title="工作台与用量" description="进入 AI 创作工坊，或查看按 API Key 与模型统计的费用和 token 用量（日期按北京时间）" />
+      <div className="mb-6">
+        <StudioLaunchpad prefix="/console" staggerStart={0} />
+      </div>
       <FilterBar action="/console" range={range} resetHref="/console" />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {metrics.map(({ label, value, icon: Icon, tone, href }) => {
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="glass animate-rise relative overflow-hidden p-5" style={{ "--stagger": 0 } as CSSProperties}>
+          <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-amber-600/80 via-orange-500/45 to-transparent" />
+          <div className="flex items-center justify-between text-xs font-medium text-stone-500">
+            <span>费用{baseCurrency ? `（${baseCurrency}）` : ""}</span>
+            <span className="flex size-8 items-center justify-center rounded-xl bg-amber-600/12 text-amber-700">
+              <Coins className="size-4" />
+            </span>
+          </div>
+          <div className="mt-3 font-display text-3xl font-semibold tracking-tight text-stone-950 tabular-nums">
+            {formatMoney(total.cost, baseCurrency)}
+          </div>
+        </div>
+
+        <div className="glass animate-rise relative overflow-hidden p-5" style={{ "--stagger": 1 } as CSSProperties}>
+          <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-teal-600/80 via-teal-400/45 to-transparent" />
+          <div className="flex items-center justify-between text-xs font-medium text-stone-500">
+            <span>请求数</span>
+            <span className="flex size-8 items-center justify-center rounded-xl bg-teal-700/10 text-teal-700">
+              <Activity className="size-4" />
+            </span>
+          </div>
+          <div className="mt-3 font-display text-3xl font-semibold tracking-tight text-stone-950">
+            <AnimatedCounter value={total.requests} compact />
+          </div>
+        </div>
+
+        <div className="glass animate-rise relative overflow-hidden p-5" style={{ "--stagger": 2 } as CSSProperties}>
+          <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-emerald-600/80 via-teal-400/45 to-transparent" />
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="text-xs font-medium text-stone-500">成功率</div>
+              <div className="mt-3 font-display text-3xl font-semibold tracking-tight text-stone-950 tabular-nums">
+                {successRate == null ? "—" : <AnimatedCounter value={successRate} decimals={1} suffix="%" />}
+              </div>
+            </div>
+            <SuccessRateRing rate={successRate} />
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {secondaryMetrics.map(({ label, value, icon: Icon, tone, href }, idx) => {
           const body = (
             <>
-              <div className="flex items-center justify-between text-xs text-zinc-500">
-                {label}
-                <Icon className={`size-4 ${tone}`} />
+              <div className="flex items-center justify-between text-xs text-stone-500">
+                <span>{label}</span>
+                <span className={`flex size-7 items-center justify-center rounded-lg ${tone}`}>
+                  <Icon className="size-3.5" />
+                </span>
               </div>
-              <div className="mt-3 text-2xl font-semibold tracking-tight tabular-nums">{value}</div>
+              <div className="mt-2.5 flex items-baseline justify-between gap-2">
+                <span className="font-mono text-lg font-semibold tracking-tight text-stone-900 tabular-nums">{value}</span>
+                {href ? (
+                  <ArrowUpRight className="size-4 text-teal-700 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                ) : null}
+              </div>
             </>
           );
+          const style = { "--stagger": idx + 3 } as CSSProperties;
           return href ? (
-            <Link key={label} href={href} className="glass p-5 transition hover:bg-white/75">
+            <Link
+              key={label}
+              href={href}
+              style={style}
+              className="glass group animate-rise block p-4 transition duration-200 hover:-translate-y-0.5 hover:border-teal-700/25 hover:bg-white/90"
+            >
               {body}
             </Link>
           ) : (
-            <div key={label} className="glass p-5">
+            <div key={label} style={style} className="glass animate-rise p-4">
               {body}
             </div>
           );
@@ -63,8 +120,8 @@ export default async function UsagePage({ searchParams }: { searchParams: Search
           key: k.id ?? "deleted",
           label: (
             <>
-              <div className="font-medium">{k.name}</div>
-              {k.keyPrefix ? <div className="font-mono text-xs text-zinc-500">{k.keyPrefix}</div> : null}
+              <div className="font-medium text-stone-900">{k.name}</div>
+              {k.keyPrefix ? <div className="font-mono text-xs text-stone-500">{k.keyPrefix}</div> : null}
             </>
           ),
           extra: k.creditBalance !== null ? formatCreditAmount(k.creditBalance) : "—",
@@ -77,12 +134,12 @@ export default async function UsagePage({ searchParams }: { searchParams: Search
       <UsageTable
         title="按模型"
         empty="所选时间内没有请求"
-        icon={<BarChart3 className="size-5" />}
+        icon={<Zap className="size-5" />}
         baseCurrency={baseCurrency}
         totalCost={total.cost}
         rows={usage.models.map((m) => ({
           key: m.model,
-          label: <span className="font-mono text-xs">{m.model}</span>,
+          label: <span className="font-mono text-xs text-stone-900">{m.model}</span>,
           usage: m.usage,
           href: `/console/logs${buildQuery({ ...rangeQuery, model: m.model })}`,
         }))}
@@ -118,8 +175,8 @@ function UsageTable({
 }) {
   const total = Number(totalCost);
   return (
-    <section className="glass mt-5 overflow-hidden">
-      <h2 className="border-b border-zinc-900/10 px-5 py-3.5 text-sm font-semibold">{title}</h2>
+    <section className="glass animate-rise mt-5 overflow-hidden" style={{ "--stagger": 7 } as CSSProperties}>
+      <h2 className="border-b border-stone-900/10 px-5 py-3.5 font-display text-sm font-semibold text-stone-950">{title}</h2>
       {rows.length === 0 ? (
         <EmptyState icon={icon} title={empty} />
       ) : (
@@ -139,7 +196,7 @@ function UsageTable({
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => {
+              {rows.map((r, idx) => {
                 const share = total > 0 ? Number(r.usage.cost) / total : 0;
                 return (
                   <tr key={r.key}>
@@ -148,26 +205,29 @@ function UsageTable({
                       {formatNumber(r.usage.requests)}
                       {r.usage.requests > r.usage.success ? <div className="text-[11px] text-rose-600">失败 {formatNumber(r.usage.requests - r.usage.success)}</div> : null}
                     </td>
-                    <td className="text-right text-xs tabular-nums text-zinc-600">
+                    <td className="text-right text-xs tabular-nums text-stone-600">
                       {formatNumber(r.usage.inputTokens)} / {formatNumber(r.usage.outputTokens)}
                     </td>
-                    <td className="text-right text-xs tabular-nums text-zinc-600">
+                    <td className="text-right text-xs tabular-nums text-stone-600">
                       {formatNumber(r.usage.cacheReadTokens)} / {formatNumber(r.usage.cacheWriteTokens)}
                     </td>
                     <td className="text-right font-mono text-sm tabular-nums">{formatMoney(r.usage.cost, baseCurrency)}</td>
                     <td>
                       <div className="flex items-center gap-2">
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-900/8">
-                          <div className="h-full rounded-full bg-violet-500" style={{ width: `${share * 100}%` }} />
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-900/8">
+                          <div
+                            className="animate-bar h-full rounded-full bg-gradient-to-r from-teal-700 to-amber-500"
+                            style={{ width: `${share * 100}%`, "--stagger": idx } as CSSProperties}
+                          />
                         </div>
-                        <span className="w-10 text-right text-[11px] tabular-nums text-zinc-500">{Math.round(share * 100)}%</span>
+                        <span className="w-10 text-right font-mono text-[11px] tabular-nums text-stone-500">{Math.round(share * 100)}%</span>
                       </div>
                     </td>
-                    <td className="text-right text-xs tabular-nums text-violet-700">{formatCreditAmount(r.usage.credits)}</td>
+                    <td className="text-right text-xs tabular-nums text-teal-800">{formatCreditAmount(r.usage.credits)}</td>
                     {extraLabel ? <td className="text-right font-mono text-xs tabular-nums">{r.extra}</td> : null}
                     <td className="text-right">
                       {r.href && r.usage.requests > 0 ? (
-                        <Link href={r.href} className="text-xs text-violet-600 hover:text-violet-800">
+                        <Link href={r.href} className="text-xs font-medium text-teal-700 hover:text-teal-900">
                           明细
                         </Link>
                       ) : null}
