@@ -16,3 +16,6 @@ next-env.d.ts
 .env.*.local
 .DS_Store
 .env*
+
+__pycache__/
+*.pyc
