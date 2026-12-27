@@ -20,7 +20,7 @@ import type { SavedImageItem } from "@/lib/gateway/image-storage";
 import { buildFolderEditHref } from "@/lib/image-upload";
 import type { ImagePlaygroundModel } from "@/lib/playground";
 
-type CreativeMode = "generate" | "edit" | "video";
+type CreativeMode = "image" | "video";
 
 const ASPECT_RATIOS = ["1:1", "16:9", "9:16", "4:5"] as const;
 const RESOLUTIONS = ["1K", "2K", "4K"] as const;
@@ -116,7 +116,7 @@ export function WorkspaceEntrance({
   latestImage: SavedImageItem | null;
 }) {
   const router = useRouter();
-  const [mode, setMode] = useState<CreativeMode>("generate");
+  const [mode, setMode] = useState<CreativeMode>("image");
   const [prompt, setPrompt] = useState("");
   const [model, setModel] = useState(imageModels[0]?.name ?? "");
   const [aspectRatio, setAspectRatio] = useState<(typeof ASPECT_RATIOS)[number]>("1:1");
@@ -132,7 +132,7 @@ export function WorkspaceEntrance({
   function attachLatest() {
     if (!latestImage) return;
     setAttachedItem(latestImage);
-    setMode("edit");
+    setMode("image");
     promptRef.current?.focus();
   }
 
@@ -163,7 +163,7 @@ export function WorkspaceEntrance({
   }
 
   function applyRecipe(recipe: StyleRecipe) {
-    setMode((prev) => (prev === "video" ? "generate" : prev));
+    setMode("image");
     setPrompt(recipe.prompt);
     setAspectRatio(recipe.ratio);
     promptRef.current?.focus();
@@ -175,10 +175,10 @@ export function WorkspaceEntrance({
   }
 
   const promptPlaceholder =
-    mode === "edit"
-      ? "描述你想如何修改所选参考图，比如调整光影、更换背景或风格……"
-      : mode === "video"
-        ? "视频生成即将上线：先记录你的分镜创意，点击右侧按钮查看视频工坊入口……"
+    mode === "video"
+      ? "视频生成即将上线：先记录你的分镜创意，点击右侧按钮查看视频工坊入口……"
+      : attachedItem
+        ? "描述你想如何修改所选参考图，比如调整光影、更换背景或风格……"
         : "描述你脑海中的画面、光影、材质与构图……（按 ⌘↵ 直达创作，或点击下方风格灵感一键填充）";
 
   const submitLabel =
@@ -219,8 +219,7 @@ export function WorkspaceEntrance({
             >
               {(
                 [
-                  ["generate", "文生图"],
-                  ["edit", "多图编辑"],
+                  ["image", "图片创作"],
                   ["video", "视频"],
                 ] as const
               ).map(([key, label]) => {
