@@ -6,16 +6,14 @@ import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   BarChart3,
-  Bot,
   CheckSquare,
-  Clapperboard,
-  FolderOpen,
+  History,
   ImagePlus,
   Layers,
-  LayoutTemplate,
   Sparkles,
   Upload,
   User,
+  Wallet,
   WandSparkles,
   X,
 } from "lucide-react";
@@ -114,13 +112,11 @@ export function WorkspaceEntrance({
   balance,
   imageModels,
   recentImages,
-  hasMoreImages = false,
 }: {
   userName: string;
   balance: number;
   imageModels: ImagePlaygroundModel[];
   recentImages: SavedImageItem[];
-  hasMoreImages?: boolean;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<CreativeMode>("generate");
@@ -129,6 +125,7 @@ export function WorkspaceEntrance({
   const [aspectRatio, setAspectRatio] = useState<(typeof ASPECT_RATIOS)[number]>("1:1");
   const [resolution, setResolution] = useState<(typeof RESOLUTIONS)[number]>("2K");
   const [attachedKeys, setAttachedKeys] = useState<string[]>([]);
+  const [dismissedLastWork, setDismissedLastWork] = useState(false);
 
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [selectMode, setSelectMode] = useState(false);
@@ -142,11 +139,11 @@ export function WorkspaceEntrance({
 
   const itemsByKey = new Map(recentImages.map((item) => [item.key, item]));
   const latestItem = recentImages[0] ?? null;
+  const showLastWorkRibbon = Boolean(latestItem && !dismissedLastWork && attachedKeys.length === 0);
   const visibleItems =
     sourceFilter === "all" ? recentImages : recentImages.filter((item) => item.source === sourceFilter);
   const hasSelection = selectedKeys.length > 0;
   const selecting = selectMode || hasSelection;
-  const folderBadge = recentImages.length > 0 ? `${recentImages.length}${hasMoreImages ? "+" : ""}` : "LIVE";
 
   function attachRef(key: string) {
     setNotice("");
@@ -233,7 +230,7 @@ export function WorkspaceEntrance({
       ? "描述你想如何修改或融合所选参考图，可用「图1」「图2」指代……"
       : mode === "video"
         ? "视频生成即将上线：先记录你的分镜创意，点击右侧按钮查看视频工坊入口……"
-        : "描述你脑海中的画面、光影、材质与构图……（点击下方风格灵感可一键填充，或从右侧/下方引用参考图）";
+        : "描述你脑海中的画面、光影、材质与构图……（按 ⌘↵ 直达创作，或点击下方风格灵感一键填充）";
 
   const submitLabel =
     mode === "video"
@@ -245,422 +242,327 @@ export function WorkspaceEntrance({
   return (
     <div className="space-y-6">
       {/* =========================================================
-          SECTION 1: ASYMMETRIC CREATIVE ATELIER HERO (7 + 5 BENTO)
+          SECTION 1: SINGLE UNIFIED WORK ENTRANCE WITH COMPOSER
           ========================================================= */}
-      <section className="grid gap-5 lg:grid-cols-12" aria-label="快速创作入口">
-        {/* Left 7 cols: Studio Command Composer */}
-        <div
-          className="glass animate-rise relative flex flex-col justify-between overflow-hidden rounded-[24px] p-5 sm:p-6 lg:col-span-7"
-          style={{ "--stagger": 0 } as CSSProperties}
-        >
-          <span
-            aria-hidden="true"
-            className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-teal-700 via-teal-500 to-amber-500"
-          />
+      <section
+        className="glass animate-rise relative overflow-hidden rounded-[24px] p-5 sm:p-7"
+        style={{ "--stagger": 0 } as CSSProperties}
+        aria-label="创作入口"
+      >
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-teal-700 via-teal-500 to-amber-500"
+        />
 
+        {/* Header: Title + Quiet Balance/Usage + Mode Switcher */}
+        <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            {/* Greeting + Mode Tabs */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="font-mono text-xs font-medium tracking-[0.14em] text-teal-800 uppercase">
-                  ATELIER ENTRANCE{userName ? ` · ${userName}` : ""}
-                </div>
-                <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight text-stone-950 sm:text-[28px]">
-                  今天想创作什么？
-                </h1>
-              </div>
-
-              <div
-                className="inline-flex rounded-xl border border-stone-900/10 bg-stone-900/[0.04] p-1 text-xs"
-                role="tablist"
-                aria-label="创作模式"
-              >
-                {(
-                  [
-                    ["generate", "文生图"],
-                    ["edit", "多图编辑"],
-                    ["video", "视频"],
-                  ] as const
-                ).map(([key, label]) => {
-                  const active = mode === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setMode(key)}
-                      className={`cursor-pointer rounded-lg px-3 py-1.5 font-medium transition ${
-                        active
-                          ? "bg-white text-teal-900 shadow-xs"
-                          : "text-stone-600 hover:text-stone-950"
-                      }`}
-                    >
-                      {label}
-                      {key === "video" ? <span className="ml-1 text-[11px] text-amber-700">Soon</span> : null}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="font-mono text-xs font-medium tracking-[0.14em] text-teal-800 uppercase">
+              CREATIVE WORKSPACE{userName ? ` · ${userName}` : ""}
             </div>
-
-            {/* Elevated Tactile Composer */}
-            <form
-              onSubmit={handleComposerSubmit}
-              className="mt-5 rounded-2xl border border-stone-900/12 bg-white/95 p-3.5 shadow-[0_20px_44px_-26px_rgba(15,118,110,0.25),inset_0_1px_0_rgba(255,255,255,1)] transition focus-within:border-teal-600/50 focus-within:ring-4 focus-within:ring-teal-700/10"
-            >
-              {/* Attached Reference Images Strip */}
-              {attachedKeys.length > 0 && (
-                <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-stone-900/8 pb-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {attachedKeys.map((key, idx) => {
-                      const item = itemsByKey.get(key);
-                      const title = item ? itemTitle(item) : `参考图 ${idx + 1}`;
-                      return (
-                        <div
-                          key={key}
-                          className="flex items-center gap-2 rounded-xl border border-teal-700/20 bg-teal-50/70 py-1 pr-2 pl-1"
-                        >
-                          <div className="relative size-8 overflow-hidden rounded-lg bg-stone-200/70">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={imageSrc(key)} alt={title} className="size-full object-cover" />
-                            <span className="absolute bottom-0 left-0 rounded-tr bg-stone-950/75 px-1 font-mono text-[10px] font-semibold text-white">
-                              {idx + 1}
-                            </span>
-                          </div>
-                          <span className="max-w-[110px] truncate text-xs font-medium text-stone-800">{title}</span>
-                          <button
-                            type="button"
-                            onClick={() => removeAttached(key)}
-                            aria-label={`移除参考图 ${title}`}
-                            className="cursor-pointer rounded-md p-0.5 text-stone-400 transition hover:bg-rose-50 hover:text-rose-600"
-                          >
-                            <X className="size-3.5" aria-hidden="true" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setAttachedKeys([])}
-                    className="ml-auto cursor-pointer text-xs font-medium text-teal-700 hover:underline"
-                  >
-                    清空参考图
-                  </button>
-                </div>
-              )}
-
-              <textarea
-                ref={promptRef}
-                rows={3}
-                value={prompt}
-                maxLength={1000}
-                onChange={(e) => setPrompt(e.target.value)}
-                onKeyDown={(e) => {
-                  if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    e.currentTarget.form?.requestSubmit();
-                  }
-                }}
-                aria-label="图片创作描述"
-                placeholder={promptPlaceholder}
-                className="w-full resize-none bg-transparent text-sm leading-relaxed text-stone-900 placeholder:text-stone-400 outline-none"
-              />
-
-              {/* Composer Controls Bar */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-stone-900/8 pt-3">
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  {imageModels.length > 0 && (
-                    <label className="inline-flex max-w-[210px] cursor-pointer items-center gap-1.5 rounded-xl bg-stone-900/[0.045] px-2.5 py-1.5 font-medium text-stone-700 transition hover:bg-teal-700/10 hover:text-teal-900">
-                      <Layers className="size-3.5 shrink-0 text-teal-700" aria-hidden="true" />
-                      <select
-                        aria-label="选择图片模型"
-                        value={model}
-                        onChange={(e) => setModel(e.target.value)}
-                        className="min-w-0 cursor-pointer truncate bg-transparent font-mono text-xs outline-none"
-                      >
-                        {imageModels.map((m) => (
-                          <option key={m.name} value={m.name}>
-                            {m.name}
-                            {m.protocol === "gemini_generate_content" ? " (Gemini)" : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-
-                  <div
-                    className="inline-flex items-center rounded-xl bg-stone-900/[0.045] p-0.5 font-mono text-xs"
-                    role="group"
-                    aria-label="选择画面比例"
-                  >
-                    {ASPECT_RATIOS.map((r) => {
-                      const active = aspectRatio === r;
-                      return (
-                        <button
-                          key={r}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => setAspectRatio(r)}
-                          className={`cursor-pointer rounded-lg px-2 py-1 transition ${
-                            active
-                              ? "bg-white font-medium text-teal-900 shadow-xs"
-                              : "text-stone-600 hover:text-stone-950"
-                          }`}
-                        >
-                          {r}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={cycleResolution}
-                    title="点击切换分辨率档位（1K / 2K / 4K）"
-                    className="cursor-pointer rounded-xl bg-stone-900/[0.045] px-2.5 py-1.5 font-mono text-xs font-medium text-stone-700 transition hover:bg-teal-700/10 hover:text-teal-900"
-                  >
-                    {resolution}
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {recentImages.length > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMode("edit");
-                        galleryRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-                        setNotice("点击下方任意作品的「引用」即可加入上方参考图，或前往图片文件夹上传新素材。");
-                      }}
-                      className="btn-ghost h-9 px-3 text-xs"
-                    >
-                      <Upload className="size-3.5 text-teal-700" aria-hidden="true" />
-                      添加参考图
-                    </button>
-                  ) : (
-                    <Link href="/workspace/images/folder" className="btn-ghost h-9 px-3 text-xs">
-                      <Upload className="size-3.5 text-teal-700" aria-hidden="true" />
-                      上传素材
-                    </Link>
-                  )}
-                  <button type="submit" className="btn-primary h-9 px-4 text-xs font-semibold">
-                    <Sparkles className="size-3.5" aria-hidden="true" />
-                    <span>{submitLabel}</span>
-                    <span className="hidden rounded bg-white/15 px-1.5 py-0.5 font-mono text-[11px] sm:inline">⌘↵</span>
-                  </button>
-                </div>
-              </div>
-            </form>
+            <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight text-stone-950 sm:text-[28px]">
+              今天想创作什么？
+            </h1>
           </div>
 
-          {/* Visual Style Recipes */}
-          <div className="mt-4">
-            <div className="mb-2 flex items-center justify-between text-xs">
-              <span className="font-medium text-stone-500">风格灵感 · 点击一键套用</span>
-              <span className="font-mono text-[11px] text-stone-400">STYLE RECIPES</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              className="inline-flex rounded-xl border border-stone-900/10 bg-stone-900/[0.04] p-1 text-xs"
+              role="tablist"
+              aria-label="创作模式"
+            >
+              {(
+                [
+                  ["generate", "文生图"],
+                  ["edit", "多图编辑"],
+                  ["video", "视频"],
+                ] as const
+              ).map(([key, label]) => {
+                const active = mode === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setMode(key)}
+                    className={`cursor-pointer rounded-lg px-3 py-1.5 font-medium transition ${
+                      active ? "bg-white text-teal-900 shadow-xs" : "text-stone-600 hover:text-stone-950"
+                    }`}
+                  >
+                    {label}
+                    {key === "video" ? <span className="ml-1 text-[11px] text-amber-700">Soon</span> : null}
+                  </button>
+                );
+              })}
             </div>
-            <div className="flex gap-2.5 overflow-x-auto pb-1">
-              {STYLE_RECIPES.map((recipe) => (
-                <button
-                  key={recipe.title}
-                  type="button"
-                  onClick={() => applyRecipe(recipe)}
-                  className="group flex shrink-0 cursor-pointer items-center gap-2.5 rounded-xl border border-stone-900/8 bg-white/75 px-2.5 py-2 text-left transition hover:-translate-y-0.5 hover:border-teal-700/30 hover:bg-white"
-                >
-                  <span
-                    className="size-8 shrink-0 rounded-lg shadow-inner"
-                    style={{ background: recipe.swatch }}
-                    aria-hidden="true"
-                  />
-                  <div>
-                    <div className="text-xs font-semibold text-stone-800 group-hover:text-teal-900">{recipe.title}</div>
-                    <div className="font-mono text-[11px] text-stone-400">{recipe.ratio}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
+
+            <Link
+              href="/workspace/keys"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-900/10 bg-white/80 px-3 text-xs font-medium text-stone-700 transition hover:border-teal-700/25 hover:bg-white hover:text-teal-900"
+            >
+              <Wallet className="size-3.5 text-teal-700" aria-hidden="true" />
+              <span className={`font-mono font-semibold tabular-nums ${balance < 0 ? "text-rose-600" : "text-stone-950"}`}>
+                {formatCreditAmount(balance)}
+              </span>
+              <span className="text-stone-500">积分</span>
+            </Link>
+
+            <Link
+              href="/workspace/usage"
+              className="inline-flex h-9 items-center gap-1 rounded-xl border border-stone-900/10 bg-white/65 px-3 text-xs font-medium text-stone-600 transition hover:border-teal-700/25 hover:bg-white hover:text-teal-900"
+            >
+              <BarChart3 className="size-3.5 text-amber-700" aria-hidden="true" />
+              <span>用量与账单</span>
+              <ArrowUpRight className="size-3.5" aria-hidden="true" />
+            </Link>
           </div>
         </div>
 
-        {/* Right 5 cols: Continue Last Creation + Quick Studio Bento */}
-        <div className="flex flex-col gap-5 lg:col-span-5">
-          {/* Spotlight: Continue Latest Creation */}
-          {latestItem && (
-            <div
-              className="glass animate-rise relative overflow-hidden rounded-[24px] p-4 sm:p-5"
-              style={{ "--stagger": 1 } as CSSProperties}
-            >
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold text-stone-950">继续上次创作</span>
-                  <span className="rounded-md bg-teal-700/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-teal-800">
-                    LATEST
-                  </span>
-                </div>
-                <span className="font-mono text-xs text-stone-500 tabular-nums">
-                  {formatShortTime(latestItem.createdAt)}
-                </span>
+        {/* Single Unified Tactile Input Composer */}
+        <form
+          onSubmit={handleComposerSubmit}
+          className="mt-5 overflow-hidden rounded-2xl border border-stone-900/12 bg-white/95 shadow-[0_20px_44px_-26px_rgba(15,118,110,0.25),inset_0_1px_0_rgba(255,255,255,1)] transition focus-within:border-teal-600/50 focus-within:ring-4 focus-within:ring-teal-700/10"
+        >
+          {/* Top Ribbon Inside Input: Either Attached References OR Last Work Ribbon */}
+          {attachedKeys.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-2 border-b border-stone-900/8 bg-teal-700/[0.03] px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {attachedKeys.map((key, idx) => {
+                  const item = itemsByKey.get(key);
+                  const title = item ? itemTitle(item) : `参考图 ${idx + 1}`;
+                  return (
+                    <div
+                      key={key}
+                      className="flex items-center gap-2 rounded-xl border border-teal-700/20 bg-white py-1 pr-2 pl-1 shadow-2xs"
+                    >
+                      <div className="relative size-8 overflow-hidden rounded-lg bg-stone-200/70">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={imageSrc(key)} alt={title} className="size-full object-cover" />
+                        <span className="absolute bottom-0 left-0 rounded-tr bg-stone-950/75 px-1 font-mono text-[10px] font-semibold text-white">
+                          {idx + 1}
+                        </span>
+                      </div>
+                      <span className="max-w-[120px] truncate text-xs font-medium text-stone-800">{title}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeAttached(key)}
+                        aria-label={`移除参考图 ${title}`}
+                        className="cursor-pointer rounded-md p-0.5 text-stone-400 transition hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <X className="size-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-
-              <div className="grid grid-cols-[108px_minmax(0,1fr)] items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setAttachedKeys([])}
+                className="ml-auto cursor-pointer text-xs font-medium text-teal-700 hover:underline"
+              >
+                清空参考图
+              </button>
+            </div>
+          ) : showLastWorkRibbon && latestItem ? (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-stone-900/8 bg-stone-900/[0.025] px-3.5 py-2">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => openLightbox(latestItem)}
-                  className="group relative aspect-square w-full cursor-pointer overflow-hidden rounded-2xl border border-stone-900/10 bg-stone-200/60"
-                  aria-label={`预览最新作品 ${itemTitle(latestItem)}`}
+                  aria-label={`预览上次创作 ${itemTitle(latestItem)}`}
+                  className="group relative size-9 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-stone-900/10 bg-stone-200/70"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={imageSrc(latestItem.key)}
                     alt={itemTitle(latestItem)}
-                    className="size-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
-                  <span className="absolute right-1.5 bottom-1.5 rounded-md bg-stone-950/70 px-1.5 py-0.5 font-mono text-[11px] text-white backdrop-blur-xs">
-                    预览
-                  </span>
                 </button>
-
-                <div className="min-w-0 space-y-2.5">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <Pill className={`shrink-0 gap-1 ${sourcePillTone(latestItem)}`}>
-                        {latestItem.source === "user" ? (
-                          <User size={11} aria-hidden="true" />
-                        ) : (
-                          <Sparkles size={11} aria-hidden="true" />
-                        )}
-                        {sourceLabel(latestItem)}
-                      </Pill>
-                      {latestItem.model && (
-                        <span className="truncate font-mono text-xs text-stone-500" title={latestItem.model}>
-                          {latestItem.model}
-                        </span>
-                      )}
-                    </div>
-                    <h2 className="mt-1 truncate text-base font-semibold text-stone-950" title={itemTitle(latestItem)}>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <span className="inline-flex shrink-0 items-center gap-1 font-medium text-stone-500">
+                      <History className="size-3 text-teal-700" aria-hidden="true" />
+                      上次创作
+                    </span>
+                    <span className="truncate font-semibold text-stone-900" title={itemTitle(latestItem)}>
                       {itemTitle(latestItem)}
-                    </h2>
-                    <p className="mt-0.5 text-xs text-stone-500 tabular-nums">
-                      {formatBytes(latestItem.size)} · 已归档至图片文件夹
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href={buildFolderEditHref("/workspace/images", [latestItem.key])}
-                      className="btn-primary h-8 px-3 text-xs"
-                    >
-                      <WandSparkles className="size-3.5" aria-hidden="true" />
-                      继续编辑
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => attachRef(latestItem.key)}
-                      className="btn-ghost h-8 px-3 text-xs"
-                    >
-                      引用到左侧
-                    </button>
+                    </span>
+                    <Pill className={`hidden shrink-0 gap-1 sm:inline-flex ${sourcePillTone(latestItem)}`}>
+                      {latestItem.source === "user" ? (
+                        <User size={10} aria-hidden="true" />
+                      ) : (
+                        <Sparkles size={10} aria-hidden="true" />
+                      )}
+                      {sourceLabel(latestItem)}
+                    </Pill>
+                    <span className="hidden shrink-0 font-mono text-[11px] text-stone-400 tabular-nums md:inline">
+                      · {formatShortTime(latestItem.createdAt)}
+                    </span>
                   </div>
                 </div>
               </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => attachRef(latestItem.key)}
+                  className="cursor-pointer rounded-lg border border-stone-900/10 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 transition hover:border-teal-700/30 hover:text-teal-900"
+                >
+                  引用
+                </button>
+                <Link
+                  href={buildFolderEditHref("/workspace/images", [latestItem.key])}
+                  className="inline-flex items-center gap-1 rounded-lg bg-teal-700/10 px-2.5 py-1 text-xs font-medium text-teal-900 transition hover:bg-teal-700 hover:text-white"
+                >
+                  <WandSparkles className="size-3" aria-hidden="true" />
+                  继续编辑
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setDismissedLastWork(true)}
+                  aria-label="收起上次创作提示"
+                  title="收起"
+                  className="cursor-pointer rounded-lg p-1 text-stone-400 transition hover:bg-stone-900/6 hover:text-stone-700"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
+              </div>
             </div>
-          )}
+          ) : null}
 
-          {/* Compact 2x2 Quick Studio Modules + Quiet Credit Strip */}
-          <div
-            className="glass animate-rise flex flex-1 flex-col justify-between rounded-[24px] p-4 sm:p-5"
-            style={{ "--stagger": 2 } as CSSProperties}
-          >
-            <div className="grid grid-cols-2 gap-2.5">
-              <Link
-                href="/workspace/images/folder"
-                className="group flex flex-col justify-between rounded-2xl border border-stone-900/8 bg-white/75 p-3.5 text-left transition hover:-translate-y-0.5 hover:border-teal-700/30 hover:bg-white"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="flex size-8 items-center justify-center rounded-xl bg-teal-700/12 text-teal-800">
-                    <FolderOpen className="size-4" aria-hidden="true" />
-                  </span>
-                  <span className="rounded-md bg-emerald-600/12 px-1.5 py-0.5 font-mono text-[11px] font-medium text-emerald-800">
-                    {folderBadge}
-                  </span>
-                </div>
-                <div className="mt-3">
-                  <div className="text-sm font-semibold text-stone-900 group-hover:text-teal-900">图片文件夹</div>
-                  <div className="text-xs text-stone-500">上传、重命名与多选</div>
-                </div>
-              </Link>
+          {/* Main Prompt Area */}
+          <div className="p-3.5">
+            <textarea
+              ref={promptRef}
+              rows={3}
+              value={prompt}
+              maxLength={1000}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  e.currentTarget.form?.requestSubmit();
+                }
+              }}
+              aria-label="图片创作描述"
+              placeholder={promptPlaceholder}
+              className="w-full resize-none bg-transparent text-sm leading-relaxed text-stone-900 placeholder:text-stone-400 outline-none"
+            />
 
-              <Link
-                href="/workspace/videos/generate"
-                className="group flex flex-col justify-between rounded-2xl border border-stone-900/8 bg-white/75 p-3.5 text-left transition hover:-translate-y-0.5 hover:border-amber-700/30 hover:bg-white"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="flex size-8 items-center justify-center rounded-xl bg-amber-600/12 text-amber-800">
-                    <Clapperboard className="size-4" aria-hidden="true" />
-                  </span>
-                  <span className="rounded-md bg-stone-900/6 px-1.5 py-0.5 text-[11px] text-stone-500">即将上线</span>
-                </div>
-                <div className="mt-3">
-                  <div className="text-sm font-semibold text-stone-900">视频生成</div>
-                  <div className="text-xs text-stone-500">参考图驱动镜头</div>
-                </div>
-              </Link>
+            {/* Bottom Controls Bar */}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-stone-900/8 pt-3">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                {imageModels.length > 0 && (
+                  <label className="inline-flex max-w-[220px] cursor-pointer items-center gap-1.5 rounded-xl bg-stone-900/[0.045] px-2.5 py-1.5 font-medium text-stone-700 transition hover:bg-teal-700/10 hover:text-teal-900">
+                    <Layers className="size-3.5 shrink-0 text-teal-700" aria-hidden="true" />
+                    <select
+                      aria-label="选择图片模型"
+                      value={model}
+                      onChange={(e) => setModel(e.target.value)}
+                      className="min-w-0 cursor-pointer truncate bg-transparent font-mono text-xs outline-none"
+                    >
+                      {imageModels.map((m) => (
+                        <option key={m.name} value={m.name}>
+                          {m.name}
+                          {m.protocol === "gemini_generate_content" ? " (Gemini)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
 
-              <Link
-                href="/workspace/pages"
-                className="group flex flex-col justify-between rounded-2xl border border-stone-900/8 bg-white/75 p-3.5 text-left transition hover:-translate-y-0.5 hover:border-sky-700/30 hover:bg-white"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="flex size-8 items-center justify-center rounded-xl bg-sky-700/12 text-sky-800">
-                    <LayoutTemplate className="size-4" aria-hidden="true" />
-                  </span>
-                  <span className="rounded-md bg-stone-900/6 px-1.5 py-0.5 text-[11px] text-stone-500">即将上线</span>
+                <div
+                  className="inline-flex items-center rounded-xl bg-stone-900/[0.045] p-0.5 font-mono text-xs"
+                  role="group"
+                  aria-label="选择画面比例"
+                >
+                  {ASPECT_RATIOS.map((r) => {
+                    const active = aspectRatio === r;
+                    return (
+                      <button
+                        key={r}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setAspectRatio(r)}
+                        className={`cursor-pointer rounded-lg px-2 py-1 transition ${
+                          active
+                            ? "bg-white font-medium text-teal-900 shadow-xs"
+                            : "text-stone-600 hover:text-stone-950"
+                        }`}
+                      >
+                        {r}
+                      </button>
+                    );
+                  })}
                 </div>
-                <div className="mt-3">
-                  <div className="text-sm font-semibold text-stone-900">页面与表格</div>
-                  <div className="text-xs text-stone-500">网页原型与数据视图</div>
-                </div>
-              </Link>
 
-              <Link
-                href="/workspace/agents"
-                className="group flex flex-col justify-between rounded-2xl border border-stone-900/8 bg-white/75 p-3.5 text-left transition hover:-translate-y-0.5 hover:border-stone-900/25 hover:bg-white"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="flex size-8 items-center justify-center rounded-xl bg-stone-900/8 text-stone-800">
-                    <Bot className="size-4" aria-hidden="true" />
-                  </span>
-                  <span className="rounded-md bg-stone-900/6 px-1.5 py-0.5 text-[11px] text-stone-500">即将上线</span>
-                </div>
-                <div className="mt-3">
-                  <div className="text-sm font-semibold text-stone-900">Agent 智能体</div>
-                  <div className="text-xs text-stone-500">多步骤工具协同</div>
-                </div>
-              </Link>
+                <button
+                  type="button"
+                  onClick={cycleResolution}
+                  title="点击切换分辨率档位（1K / 2K / 4K）"
+                  className="cursor-pointer rounded-xl bg-stone-900/[0.045] px-2.5 py-1.5 font-mono text-xs font-medium text-stone-700 transition hover:bg-teal-700/10 hover:text-teal-900"
+                >
+                  {resolution}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {recentImages.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("edit");
+                      galleryRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      setNotice("点击下方任意作品的「引用」即可加入上方参考图，或前往图片文件夹上传新素材。");
+                    }}
+                    className="btn-ghost h-9 px-3 text-xs"
+                  >
+                    <Upload className="size-3.5 text-teal-700" aria-hidden="true" />
+                    添加参考图
+                  </button>
+                ) : (
+                  <Link href="/workspace/images/folder" className="btn-ghost h-9 px-3 text-xs">
+                    <Upload className="size-3.5 text-teal-700" aria-hidden="true" />
+                    上传素材
+                  </Link>
+                )}
+                <button type="submit" className="btn-primary h-9 px-4 text-xs font-semibold">
+                  <Sparkles className="size-3.5" aria-hidden="true" />
+                  <span>{submitLabel}</span>
+                  <span className="hidden rounded bg-white/15 px-1.5 py-0.5 font-mono text-[11px] sm:inline">⌘↵</span>
+                </button>
+              </div>
             </div>
+          </div>
+        </form>
 
-            {/* Quiet Footer Strip: Balance + Link to /workspace/usage */}
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-900/8 bg-stone-900/[0.025] px-3.5 py-2.5 text-xs">
-              <Link href="/workspace/keys" className="flex items-center gap-2 text-stone-600 transition hover:text-stone-950">
+        {/* Visual Style Recipes */}
+        <div className="mt-4">
+          <div className="mb-2 flex items-center justify-between text-xs">
+            <span className="font-medium text-stone-500">风格灵感 · 点击一键套用</span>
+            <span className="font-mono text-[11px] text-stone-400">STYLE RECIPES</span>
+          </div>
+          <div className="flex gap-2.5 overflow-x-auto pb-1">
+            {STYLE_RECIPES.map((recipe) => (
+              <button
+                key={recipe.title}
+                type="button"
+                onClick={() => applyRecipe(recipe)}
+                className="group flex shrink-0 cursor-pointer items-center gap-2.5 rounded-xl border border-stone-900/8 bg-white/75 px-2.5 py-2 text-left transition hover:-translate-y-0.5 hover:border-teal-700/30 hover:bg-white"
+              >
                 <span
-                  className={`size-2 rounded-full ${balance < 0 ? "bg-rose-600" : "bg-emerald-600"}`}
+                  className="size-8 shrink-0 rounded-lg shadow-inner"
+                  style={{ background: recipe.swatch }}
                   aria-hidden="true"
                 />
-                <span>剩余积分</span>
-                <span className={`font-mono font-semibold tabular-nums ${balance < 0 ? "text-rose-600" : "text-stone-950"}`}>
-                  {formatCreditAmount(balance)}
-                </span>
-              </Link>
-              <Link
-                href="/workspace/usage"
-                className="inline-flex items-center gap-1 font-medium text-teal-800 transition hover:text-teal-950 hover:underline"
-              >
-                <BarChart3 className="size-3.5 text-amber-700" aria-hidden="true" />
-                <span>用量与账单</span>
-                <ArrowUpRight className="size-3.5" aria-hidden="true" />
-              </Link>
-            </div>
+                <div>
+                  <div className="text-xs font-semibold text-stone-800 group-hover:text-teal-900">{recipe.title}</div>
+                  <div className="font-mono text-[11px] text-stone-400">{recipe.ratio}</div>
+                </div>
+              </button>
+            ))}
           </div>
         </div>
       </section>
@@ -677,7 +579,7 @@ export function WorkspaceEntrance({
       <section
         ref={galleryRef}
         className="glass animate-rise rounded-[24px] p-5 sm:p-6"
-        style={{ "--stagger": 3 } as CSSProperties}
+        style={{ "--stagger": 1 } as CSSProperties}
         aria-label="最近创作"
       >
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
