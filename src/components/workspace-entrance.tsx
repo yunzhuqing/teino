@@ -4,18 +4,15 @@ import { useRef, useState, type CSSProperties, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowUpRight,
-  BarChart3,
   FolderOpen,
   History,
   Layers,
   Sparkles,
   User,
-  Wallet,
   WandSparkles,
   X,
 } from "lucide-react";
-import { formatCreditAmount, Pill } from "./ui";
+import { Pill } from "./ui";
 import type { SavedImageItem } from "@/lib/gateway/image-storage";
 import { buildFolderEditHref } from "@/lib/image-upload";
 import type { ImagePlaygroundModel } from "@/lib/playground";
@@ -106,12 +103,10 @@ function sourcePillTone(item: SavedImageItem): string {
 
 export function WorkspaceEntrance({
   userName,
-  balance,
   imageModels,
   latestImage,
 }: {
   userName: string;
-  balance: number;
   imageModels: ImagePlaygroundModel[];
   latestImage: SavedImageItem | null;
 }) {
@@ -200,7 +195,7 @@ export function WorkspaceEntrance({
           className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-teal-700 via-teal-500 to-amber-500"
         />
 
-        {/* Header: Title + Quiet Balance/Usage + Mode Switcher */}
+        {/* Header: Title + Mode Switcher */}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="font-mono text-xs font-medium tracking-[0.14em] text-teal-800 uppercase">
@@ -211,56 +206,34 @@ export function WorkspaceEntrance({
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              className="inline-flex rounded-xl border border-stone-900/10 bg-stone-900/[0.04] p-1 text-xs"
-              role="tablist"
-              aria-label="创作模式"
-            >
-              {(
-                [
-                  ["image", "图片创作"],
-                  ["video", "视频"],
-                ] as const
-              ).map(([key, label]) => {
-                const active = mode === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setMode(key)}
-                    className={`cursor-pointer rounded-lg px-3 py-1.5 font-medium transition ${
-                      active ? "bg-white text-teal-900 shadow-xs" : "text-stone-600 hover:text-stone-950"
-                    }`}
-                  >
-                    {label}
-                    {key === "video" ? <span className="ml-1 text-[11px] text-amber-700">Soon</span> : null}
-                  </button>
-                );
-              })}
-            </div>
-
-            <Link
-              href="/workspace/keys"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-900/10 bg-white/80 px-3 text-xs font-medium text-stone-700 transition hover:border-teal-700/25 hover:bg-white hover:text-teal-900"
-            >
-              <Wallet className="size-3.5 text-teal-700" aria-hidden="true" />
-              <span className={`font-mono font-semibold tabular-nums ${balance < 0 ? "text-rose-600" : "text-stone-950"}`}>
-                {formatCreditAmount(balance)}
-              </span>
-              <span className="text-stone-500">积分</span>
-            </Link>
-
-            <Link
-              href="/workspace/usage"
-              className="inline-flex h-9 items-center gap-1 rounded-xl border border-stone-900/10 bg-white/65 px-3 text-xs font-medium text-stone-600 transition hover:border-teal-700/25 hover:bg-white hover:text-teal-900"
-            >
-              <BarChart3 className="size-3.5 text-amber-700" aria-hidden="true" />
-              <span>用量与账单</span>
-              <ArrowUpRight className="size-3.5" aria-hidden="true" />
-            </Link>
+          <div
+            className="inline-flex rounded-xl border border-stone-900/10 bg-stone-900/[0.04] p-1 text-xs"
+            role="tablist"
+            aria-label="创作模式"
+          >
+            {(
+              [
+                ["image", "图片创作"],
+                ["video", "视频"],
+              ] as const
+            ).map(([key, label]) => {
+              const active = mode === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setMode(key)}
+                  className={`cursor-pointer rounded-lg px-3 py-1.5 font-medium transition ${
+                    active ? "bg-white text-teal-900 shadow-xs" : "text-stone-600 hover:text-stone-950"
+                  }`}
+                >
+                  {label}
+                  {key === "video" ? <span className="ml-1 text-[11px] text-amber-700">Soon</span> : null}
+                </button>
+              );
+            })}
           </div>
         </div>
 

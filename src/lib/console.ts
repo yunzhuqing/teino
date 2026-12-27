@@ -119,14 +119,10 @@ end`;
 
 const localDayExpr = sql<string>`to_char(${requestLogs.createdAt} AT TIME ZONE ${sql.raw(`'${DEFAULT_TIMEZONE}'`)}, 'YYYY-MM-DD')`;
 
-/** 工作台首页（快速入口）：仅查询当前用户、Key 剩余总积分、可用图片模型与近期创作，避免首页加载重型统计聚合 */
+/** 工作台首页（快速入口）：仅查询当前用户、可用图片模型与近期创作，避免首页加载重型统计聚合 */
 export async function getMyWorkspaceEntrance(recentLimit = 12) {
   const user = await requireUserPage();
-  const [balanceRows, recentFolder, playground] = await Promise.all([
-    db
-      .select({ balance: sum(apiKeys.creditBalance).mapWith(Number) })
-      .from(apiKeys)
-      .where(eq(apiKeys.userId, user.id)),
+  const [recentFolder, playground] = await Promise.all([
     listUserImages({ userId: user.id, limit: recentLimit }).catch(() => ({
       items: [],
       nextCursor: null,
@@ -137,7 +133,6 @@ export async function getMyWorkspaceEntrance(recentLimit = 12) {
 
   return {
     user: { id: user.id, name: user.name },
-    balance: balanceRows[0]?.balance ?? 0,
     imageModels: playground.models,
     recentImages: recentFolder.items,
     hasMoreImages: Boolean(recentFolder.nextCursor),
