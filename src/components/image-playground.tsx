@@ -72,15 +72,38 @@ export function ImagePlayground({
   keys,
   initialImageKeys = [],
   initialPrompt = "",
-}: ImagePlaygroundData & { initialImageKeys?: string[]; initialPrompt?: string }) {
-  const [model, setModel] = useState(models[0]?.name ?? "");
+  initialModel,
+  initialAspectRatio = "",
+  initialResolution = "",
+}: ImagePlaygroundData & {
+  initialImageKeys?: string[];
+  initialPrompt?: string;
+  initialModel?: string;
+  initialAspectRatio?: string;
+  initialResolution?: string;
+}) {
+  const resolvedInitialModel =
+    initialModel && models.some((m) => m.name === initialModel) ? initialModel : (models[0]?.name ?? "");
+  const initialModelMeta = models.find((m) => m.name === resolvedInitialModel);
+  const initialProfile =
+    initialModelMeta?.protocol === "gemini_generate_content" ? "nano" : (initialModelMeta?.sizeProfile ?? null);
+  const initialPresets = initialProfile ? imageSizePresets(initialProfile) : null;
+  const safeInitialRatio =
+    initialPresets &&
+    (initialPresets.aspectRatios.includes(initialAspectRatio) ||
+      (initialModelMeta?.protocol === "gemini_generate_content" && initialAspectRatio === "21:9"))
+      ? initialAspectRatio
+      : "";
+  const safeInitialRes = initialPresets && initialPresets.resolutions.includes(initialResolution) ? initialResolution : "";
+
+  const [model, setModel] = useState(resolvedInitialModel);
   const [keyId, setKeyId] = useState(keys[0]?.id ?? "");
   const [prompt, setPrompt] = useState(initialPrompt);
   const [size, setSize] = useState("auto");
   const [quality, setQuality] = useState("");
   const [format, setFormat] = useState("");
-  const [aspectRatio, setAspectRatio] = useState("");
-  const [imageSize, setImageSize] = useState("");
+  const [aspectRatio, setAspectRatio] = useState(safeInitialRatio);
+  const [imageSize, setImageSize] = useState(safeInitialRes);
   const [useWebSearch, setUseWebSearch] = useState(false);
   const [count, setCount] = useState(1);
   const [originals, setOriginals] = useState<UploadedImage[]>([]);
