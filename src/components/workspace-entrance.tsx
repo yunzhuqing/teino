@@ -6,24 +6,21 @@ import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   BarChart3,
-  CheckSquare,
+  FolderOpen,
   History,
-  ImagePlus,
   Layers,
   Sparkles,
-  Upload,
   User,
   Wallet,
   WandSparkles,
   X,
 } from "lucide-react";
 import { formatCreditAmount, Pill } from "./ui";
-import type { SavedImageItem, SavedImageSource } from "@/lib/gateway/image-storage";
-import { buildFolderEditHref, MAX_UPLOAD_IMAGES } from "@/lib/image-upload";
+import type { SavedImageItem } from "@/lib/gateway/image-storage";
+import { buildFolderEditHref } from "@/lib/image-upload";
 import type { ImagePlaygroundModel } from "@/lib/playground";
 
 type CreativeMode = "generate" | "edit" | "video";
-type SourceFilter = "all" | SavedImageSource;
 
 const ASPECT_RATIOS = ["1:1", "16:9", "9:16", "4:5"] as const;
 const RESOLUTIONS = ["1K", "2K", "4K"] as const;
@@ -111,12 +108,12 @@ export function WorkspaceEntrance({
   userName,
   balance,
   imageModels,
-  recentImages,
+  latestImage,
 }: {
   userName: string;
   balance: number;
   imageModels: ImagePlaygroundModel[];
-  recentImages: SavedImageItem[];
+  latestImage: SavedImageItem | null;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<CreativeMode>("generate");
@@ -124,75 +121,28 @@ export function WorkspaceEntrance({
   const [model, setModel] = useState(imageModels[0]?.name ?? "");
   const [aspectRatio, setAspectRatio] = useState<(typeof ASPECT_RATIOS)[number]>("1:1");
   const [resolution, setResolution] = useState<(typeof RESOLUTIONS)[number]>("2K");
-  const [attachedKeys, setAttachedKeys] = useState<string[]>([]);
+  const [attachedItem, setAttachedItem] = useState<SavedImageItem | null>(null);
   const [dismissedLastWork, setDismissedLastWork] = useState(false);
 
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
-  const [selectMode, setSelectMode] = useState(false);
-  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
-  const [previewItem, setPreviewItem] = useState<SavedImageItem | null>(null);
-  const [notice, setNotice] = useState("");
-
   const promptRef = useRef<HTMLTextAreaElement>(null);
-  const galleryRef = useRef<HTMLElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
-  const itemsByKey = new Map(recentImages.map((item) => [item.key, item]));
-  const latestItem = recentImages[0] ?? null;
-  const showLastWorkRibbon = Boolean(latestItem && !dismissedLastWork && attachedKeys.length === 0);
-  const visibleItems =
-    sourceFilter === "all" ? recentImages : recentImages.filter((item) => item.source === sourceFilter);
-  const hasSelection = selectedKeys.length > 0;
-  const selecting = selectMode || hasSelection;
+  const showLastWorkRibbon = Boolean(latestImage && !dismissedLastWork && !attachedItem);
 
-  function attachRef(key: string) {
-    setNotice("");
-    setAttachedKeys((prev) => {
-      if (prev.includes(key)) {
-        setNotice("该图片已在上方参考图列表中。");
-        return prev;
-      }
-      if (prev.length >= MAX_UPLOAD_IMAGES) {
-        setNotice(`最多同时引用 ${MAX_UPLOAD_IMAGES} 张参考图。`);
-        return prev;
-      }
-      return [...prev, key];
-    });
+  function attachLatest() {
+    if (!latestImage) return;
+    setAttachedItem(latestImage);
     setMode("edit");
     promptRef.current?.focus();
   }
 
-  function removeAttached(key: string) {
-    setAttachedKeys((prev) => prev.filter((k) => k !== key));
-  }
-
-  function toggleSelect(key: string) {
-    setNotice("");
-    setSelectedKeys((prev) => {
-      const idx = prev.indexOf(key);
-      if (idx >= 0) return prev.filter((k) => k !== key);
-      if (prev.length >= MAX_UPLOAD_IMAGES) {
-        setNotice(`最多同时选择 ${MAX_UPLOAD_IMAGES} 张图片进行创作。`);
-        return prev;
-      }
-      return [...prev, key];
-    });
-  }
-
-  function clearSelection() {
-    setSelectedKeys([]);
-    setSelectMode(false);
-    setNotice("");
-  }
-
-  function openLightbox(item: SavedImageItem) {
-    setPreviewItem(item);
+  function openLightbox() {
+    if (!latestImage) return;
     dialogRef.current?.showModal();
   }
 
   function closeLightbox() {
     dialogRef.current?.close();
-    setPreviewItem(null);
   }
 
   function handleComposerSubmit(event: FormEvent<HTMLFormElement>) {
@@ -207,7 +157,7 @@ export function WorkspaceEntrance({
     if (model) params.set("model", model);
     if (aspectRatio) params.set("aspect_ratio", aspectRatio);
     if (resolution) params.set("resolution", resolution);
-    for (const key of attachedKeys) params.append("ref", key);
+    if (attachedItem) params.append("ref", attachedItem.key);
     const qs = params.toString();
     router.push(qs ? `/workspace/images?${qs}` : "/workspace/images");
   }
@@ -216,7 +166,6 @@ export function WorkspaceEntrance({
     setMode((prev) => (prev === "video" ? "generate" : prev));
     setPrompt(recipe.prompt);
     setAspectRatio(recipe.ratio);
-    setNotice("");
     promptRef.current?.focus();
   }
 
@@ -227,7 +176,7 @@ export function WorkspaceEntrance({
 
   const promptPlaceholder =
     mode === "edit"
-      ? "描述你想如何修改或融合所选参考图，可用「图1」「图2」指代……"
+      ? "描述你想如何修改所选参考图，比如调整光影、更换背景或风格……"
       : mode === "video"
         ? "视频生成即将上线：先记录你的分镜创意，点击右侧按钮查看视频工坊入口……"
         : "描述你脑海中的画面、光影、材质与构图……（按 ⌘↵ 直达创作，或点击下方风格灵感一键填充）";
@@ -235,15 +184,12 @@ export function WorkspaceEntrance({
   const submitLabel =
     mode === "video"
       ? "前往视频页"
-      : attachedKeys.length > 0
-        ? `基于 ${attachedKeys.length} 张图创作`
+      : attachedItem
+        ? "基于参考图创作"
         : "开始创作";
 
   return (
-    <div className="space-y-6">
-      {/* =========================================================
-          SECTION 1: SINGLE UNIFIED WORK ENTRANCE WITH COMPOSER
-          ========================================================= */}
+    <div className="mx-auto max-w-5xl py-2 sm:py-6">
       <section
         className="glass animate-rise relative overflow-hidden rounded-[24px] p-5 sm:p-7"
         style={{ "--stagger": 0 } as CSSProperties}
@@ -324,59 +270,48 @@ export function WorkspaceEntrance({
           onSubmit={handleComposerSubmit}
           className="mt-5 overflow-hidden rounded-2xl border border-stone-900/12 bg-white/95 shadow-[0_20px_44px_-26px_rgba(15,118,110,0.25),inset_0_1px_0_rgba(255,255,255,1)] transition focus-within:border-teal-600/50 focus-within:ring-4 focus-within:ring-teal-700/10"
         >
-          {/* Top Ribbon Inside Input: Either Attached References OR Last Work Ribbon */}
-          {attachedKeys.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 border-b border-stone-900/8 bg-teal-700/[0.03] px-3.5 py-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                {attachedKeys.map((key, idx) => {
-                  const item = itemsByKey.get(key);
-                  const title = item ? itemTitle(item) : `参考图 ${idx + 1}`;
-                  return (
-                    <div
-                      key={key}
-                      className="flex items-center gap-2 rounded-xl border border-teal-700/20 bg-white py-1 pr-2 pl-1 shadow-2xs"
-                    >
-                      <div className="relative size-8 overflow-hidden rounded-lg bg-stone-200/70">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={imageSrc(key)} alt={title} className="size-full object-cover" />
-                        <span className="absolute bottom-0 left-0 rounded-tr bg-stone-950/75 px-1 font-mono text-[10px] font-semibold text-white">
-                          {idx + 1}
-                        </span>
-                      </div>
-                      <span className="max-w-[120px] truncate text-xs font-medium text-stone-800">{title}</span>
-                      <button
-                        type="button"
-                        onClick={() => removeAttached(key)}
-                        aria-label={`移除参考图 ${title}`}
-                        className="cursor-pointer rounded-md p-0.5 text-stone-400 transition hover:bg-rose-50 hover:text-rose-600"
-                      >
-                        <X className="size-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  );
-                })}
+          {/* Top Ribbon Inside Input: Attached Reference OR Last Work Ribbon */}
+          {attachedItem ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-900/8 bg-teal-700/[0.03] px-3.5 py-2.5">
+              <div className="flex items-center gap-2 rounded-xl border border-teal-700/20 bg-white py-1 pr-2.5 pl-1 shadow-2xs">
+                <div className="relative size-8 overflow-hidden rounded-lg bg-stone-200/70">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={imageSrc(attachedItem.key)} alt={itemTitle(attachedItem)} className="size-full object-cover" />
+                  <span className="absolute bottom-0 left-0 rounded-tr bg-stone-950/75 px-1 font-mono text-[10px] font-semibold text-white">
+                    1
+                  </span>
+                </div>
+                <span className="max-w-[200px] truncate text-xs font-medium text-stone-800">{itemTitle(attachedItem)}</span>
+                <button
+                  type="button"
+                  onClick={() => setAttachedItem(null)}
+                  aria-label="移除参考图"
+                  className="cursor-pointer rounded-md p-0.5 text-stone-400 transition hover:bg-rose-50 hover:text-rose-600"
+                >
+                  <X className="size-3.5" aria-hidden="true" />
+                </button>
               </div>
               <button
                 type="button"
-                onClick={() => setAttachedKeys([])}
-                className="ml-auto cursor-pointer text-xs font-medium text-teal-700 hover:underline"
+                onClick={() => setAttachedItem(null)}
+                className="cursor-pointer text-xs font-medium text-teal-700 hover:underline"
               >
-                清空参考图
+                取消引用
               </button>
             </div>
-          ) : showLastWorkRibbon && latestItem ? (
+          ) : showLastWorkRibbon && latestImage ? (
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-stone-900/8 bg-stone-900/[0.025] px-3.5 py-2">
               <div className="flex min-w-0 items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => openLightbox(latestItem)}
-                  aria-label={`预览上次创作 ${itemTitle(latestItem)}`}
+                  onClick={openLightbox}
+                  aria-label={`预览上次创作 ${itemTitle(latestImage)}`}
                   className="group relative size-9 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-stone-900/10 bg-stone-200/70"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={imageSrc(latestItem.key)}
-                    alt={itemTitle(latestItem)}
+                    src={imageSrc(latestImage.key)}
+                    alt={itemTitle(latestImage)}
                     className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
                 </button>
@@ -386,19 +321,19 @@ export function WorkspaceEntrance({
                       <History className="size-3 text-teal-700" aria-hidden="true" />
                       上次创作
                     </span>
-                    <span className="truncate font-semibold text-stone-900" title={itemTitle(latestItem)}>
-                      {itemTitle(latestItem)}
+                    <span className="truncate font-semibold text-stone-900" title={itemTitle(latestImage)}>
+                      {itemTitle(latestImage)}
                     </span>
-                    <Pill className={`hidden shrink-0 gap-1 sm:inline-flex ${sourcePillTone(latestItem)}`}>
-                      {latestItem.source === "user" ? (
+                    <Pill className={`hidden shrink-0 gap-1 sm:inline-flex ${sourcePillTone(latestImage)}`}>
+                      {latestImage.source === "user" ? (
                         <User size={10} aria-hidden="true" />
                       ) : (
                         <Sparkles size={10} aria-hidden="true" />
                       )}
-                      {sourceLabel(latestItem)}
+                      {sourceLabel(latestImage)}
                     </Pill>
                     <span className="hidden shrink-0 font-mono text-[11px] text-stone-400 tabular-nums md:inline">
-                      · {formatShortTime(latestItem.createdAt)}
+                      · {formatShortTime(latestImage.createdAt)}
                     </span>
                   </div>
                 </div>
@@ -407,13 +342,13 @@ export function WorkspaceEntrance({
               <div className="flex shrink-0 items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => attachRef(latestItem.key)}
+                  onClick={attachLatest}
                   className="cursor-pointer rounded-lg border border-stone-900/10 bg-white px-2.5 py-1 text-xs font-medium text-stone-700 transition hover:border-teal-700/30 hover:text-teal-900"
                 >
                   引用
                 </button>
                 <Link
-                  href={buildFolderEditHref("/workspace/images", [latestItem.key])}
+                  href={buildFolderEditHref("/workspace/images", [latestImage.key])}
                   className="inline-flex items-center gap-1 rounded-lg bg-teal-700/10 px-2.5 py-1 text-xs font-medium text-teal-900 transition hover:bg-teal-700 hover:text-white"
                 >
                   <WandSparkles className="size-3" aria-hidden="true" />
@@ -436,7 +371,7 @@ export function WorkspaceEntrance({
           <div className="p-3.5">
             <textarea
               ref={promptRef}
-              rows={3}
+              rows={4}
               value={prompt}
               maxLength={1000}
               onChange={(e) => setPrompt(e.target.value)}
@@ -509,25 +444,10 @@ export function WorkspaceEntrance({
               </div>
 
               <div className="flex items-center gap-2">
-                {recentImages.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode("edit");
-                      galleryRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-                      setNotice("点击下方任意作品的「引用」即可加入上方参考图，或前往图片文件夹上传新素材。");
-                    }}
-                    className="btn-ghost h-9 px-3 text-xs"
-                  >
-                    <Upload className="size-3.5 text-teal-700" aria-hidden="true" />
-                    添加参考图
-                  </button>
-                ) : (
-                  <Link href="/workspace/images/folder" className="btn-ghost h-9 px-3 text-xs">
-                    <Upload className="size-3.5 text-teal-700" aria-hidden="true" />
-                    上传素材
-                  </Link>
-                )}
+                <Link href="/workspace/images/folder" className="btn-ghost h-9 px-3 text-xs">
+                  <FolderOpen className="size-3.5 text-teal-700" aria-hidden="true" />
+                  图片文件夹
+                </Link>
                 <button type="submit" className="btn-primary h-9 px-4 text-xs font-semibold">
                   <Sparkles className="size-3.5" aria-hidden="true" />
                   <span>{submitLabel}</span>
@@ -567,300 +487,29 @@ export function WorkspaceEntrance({
         </div>
       </section>
 
-      {notice && (
-        <p role="status" className="rounded-xl border border-teal-700/15 bg-teal-50/80 px-4 py-2.5 text-xs text-teal-900">
-          {notice}
-        </p>
-      )}
-
-      {/* =========================================================
-          SECTION 2: INTERACTIVE RECENT CREATIONS GALLERY
-          ========================================================= */}
-      <section
-        ref={galleryRef}
-        className="glass animate-rise rounded-[24px] p-5 sm:p-6"
-        style={{ "--stagger": 1 } as CSSProperties}
-        aria-label="最近创作"
-      >
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="font-display text-lg font-semibold tracking-tight text-stone-950">最近创作</h2>
-              <span className="rounded-md bg-stone-900/6 px-2 py-0.5 font-mono text-xs text-stone-600 tabular-nums">
-                {visibleItems.length} 项
-              </span>
-            </div>
-            <p className="mt-0.5 text-xs text-stone-500">
-              自动归档 AI 生成/编辑作品与本地上传素材；支持单图编辑、引用到上方或按顺序多选创作
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {recentImages.length > 0 && (
-              <>
-                <div
-                  className="inline-flex rounded-xl border border-stone-900/10 bg-stone-900/[0.04] p-0.5 text-xs"
-                  role="group"
-                  aria-label="按来源筛选"
-                >
-                  {(
-                    [
-                      ["all", "全部"],
-                      ["ai", "AI 创作"],
-                      ["user", "用户上传"],
-                    ] as const
-                  ).map(([val, label]) => {
-                    const active = sourceFilter === val;
-                    return (
-                      <button
-                        key={val}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setSourceFilter(val)}
-                        className={`cursor-pointer rounded-lg px-2.5 py-1 font-medium transition ${
-                          active ? "bg-white text-teal-900 shadow-xs" : "text-stone-600 hover:text-stone-950"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (selecting) clearSelection();
-                    else setSelectMode(true);
-                  }}
-                  className={`btn-ghost h-8 px-3 text-xs ${
-                    selecting ? "border-teal-500 bg-teal-50 text-teal-800" : ""
-                  }`}
-                >
-                  <CheckSquare className="size-3.5" aria-hidden="true" />
-                  {selecting ? "退出多选" : "多选创作"}
-                </button>
-              </>
-            )}
-
-            <Link
-              href="/workspace/images/folder"
-              className="inline-flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs font-medium text-teal-800 transition hover:bg-teal-700/8"
-            >
-              全部文件夹
-              <ArrowUpRight className="size-3.5" aria-hidden="true" />
-            </Link>
-          </div>
-        </div>
-
-        {/* Multi-Select Action Bar */}
-        {selecting && recentImages.length > 0 && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-700/20 bg-teal-700/[0.06] px-4 py-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-2 text-teal-950">
-              <span className="font-medium">
-                {hasSelection
-                  ? `已按顺序选择 ${selectedKeys.length} / ${MAX_UPLOAD_IMAGES} 张`
-                  : "点击作品按顺序选择（1、2、3…）"}
-              </span>
-              {hasSelection && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {selectedKeys.map((key, idx) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => toggleSelect(key)}
-                      title={`点击移除第 ${idx + 1} 张`}
-                      className="group/chip relative size-7 cursor-pointer overflow-hidden rounded-lg ring-1 ring-teal-600/50"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={imageSrc(key)} alt={`已选第 ${idx + 1} 张`} className="size-full object-cover" />
-                      <span className="absolute inset-0 flex items-center justify-center bg-black/45 font-mono text-[11px] font-semibold text-white group-hover/chip:bg-rose-600/80">
-                        <span className="group-hover/chip:hidden">{idx + 1}</span>
-                        <X size={12} className="hidden group-hover/chip:block" />
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              {hasSelection && (
-                <button type="button" onClick={clearSelection} className="btn-ghost h-8 px-3 text-xs">
-                  清空
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={!hasSelection}
-                onClick={() => router.push(buildFolderEditHref("/workspace/images", selectedKeys))}
-                className="btn-primary h-8 px-3.5 text-xs font-semibold disabled:opacity-45"
-              >
-                <WandSparkles className="size-3.5" aria-hidden="true" />
-                {selectedKeys.length > 1 ? `用这 ${selectedKeys.length} 张图创作` : "编辑所选图片"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {recentImages.length === 0 ? (
-          <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border border-dashed border-stone-900/15 bg-stone-900/[0.02] px-6 py-10 text-center sm:flex-row sm:text-left">
-            <div className="flex items-center gap-4">
-              <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-teal-700/10 text-teal-700">
-                <ImagePlus className="size-6" aria-hidden="true" />
-              </span>
-              <div>
-                <div className="text-sm font-semibold text-stone-900">还没有保存的创作</div>
-                <p className="mt-0.5 text-xs text-stone-500">
-                  在上方输入一段画面描述即可创作第一张作品，也可以直接上传本地参考图。
-                </p>
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <Link href="/workspace/images/folder" className="btn-ghost h-9 px-3.5 text-xs font-medium">
-                <Upload className="size-3.5" aria-hidden="true" />
-                上传参考图
-              </Link>
-              <button
-                type="button"
-                onClick={() => {
-                  promptRef.current?.focus();
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
-                className="btn-primary h-9 px-4 text-xs font-semibold"
-              >
-                <Sparkles className="size-3.5" aria-hidden="true" />
-                创作第一张图
-              </button>
-            </div>
-          </div>
-        ) : visibleItems.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-stone-900/12 bg-stone-900/[0.02] px-6 py-10 text-center">
-            <div className="text-sm font-medium text-stone-800">
-              {sourceFilter === "user" ? "近期暂无用户上传的素材" : "近期暂无 AI 创作的作品"}
-            </div>
-            <button type="button" onClick={() => setSourceFilter("all")} className="btn-ghost h-8 px-3.5 text-xs">
-              查看全部来源
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4">
-            {visibleItems.map((item) => {
-              const title = itemTitle(item);
-              const orderIndex = selectedKeys.indexOf(item.key);
-              const isSelected = orderIndex >= 0;
-              const editHref = buildFolderEditHref("/workspace/images", [item.key]);
-              return (
-                <article
-                  key={item.key}
-                  className={`group flex flex-col overflow-hidden rounded-2xl border bg-white/85 transition duration-200 hover:-translate-y-0.5 hover:bg-white hover:shadow-lg ${
-                    isSelected
-                      ? "border-teal-600 ring-2 ring-teal-500/40"
-                      : "border-stone-900/8 hover:border-teal-700/25"
-                  }`}
-                >
-                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-stone-200/50">
-                    <button
-                      type="button"
-                      onClick={() => (selecting ? toggleSelect(item.key) : openLightbox(item))}
-                      aria-label={selecting ? `${isSelected ? "取消选择" : "选择"} ${title}` : `预览 ${title}`}
-                      className="size-full cursor-pointer"
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={imageSrc(item.key)}
-                        alt={title}
-                        loading="lazy"
-                        className="size-full object-cover transition-transform duration-500 group-hover:scale-105"
-                      />
-                    </button>
-
-                    {/* Order Selection Circle */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectMode(true);
-                        toggleSelect(item.key);
-                      }}
-                      aria-pressed={isSelected}
-                      aria-label={isSelected ? `已选为第 ${orderIndex + 1} 张，点击取消` : "按顺序加入多图创作"}
-                      className={`absolute top-2.5 left-2.5 flex size-7 cursor-pointer items-center justify-center rounded-full border-2 font-mono text-xs font-semibold transition ${
-                        isSelected
-                          ? "border-white bg-teal-600 text-white shadow-md"
-                          : selecting
-                            ? "border-white bg-black/45 text-white hover:bg-teal-600"
-                            : "border-white/85 bg-black/35 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-teal-600"
-                      }`}
-                    >
-                      {isSelected ? orderIndex + 1 : ""}
-                    </button>
-
-                    {/* Hover Quick Actions */}
-                    <div className="absolute inset-x-2.5 bottom-2.5 flex items-center gap-1.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100 focus-within:opacity-100">
-                      <Link
-                        href={editHref}
-                        className="flex-1 rounded-xl bg-stone-950/80 py-1.5 text-center text-xs font-medium text-white backdrop-blur-sm transition hover:bg-teal-700"
-                      >
-                        继续编辑
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => attachRef(item.key)}
-                        className="cursor-pointer rounded-xl bg-white/90 px-2.5 py-1.5 text-xs font-medium text-stone-800 backdrop-blur-sm transition hover:bg-white"
-                      >
-                        引用
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-1 flex-col gap-1.5 p-3">
-                    <div className="flex items-center gap-1.5">
-                      <Pill className={`shrink-0 gap-1 ${sourcePillTone(item)}`}>
-                        {item.source === "user" ? (
-                          <User size={10} aria-hidden="true" />
-                        ) : (
-                          <Sparkles size={10} aria-hidden="true" />
-                        )}
-                        {sourceLabel(item)}
-                      </Pill>
-                      <span className="min-w-0 flex-1 truncate text-xs font-semibold text-stone-900" title={title}>
-                        {title}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-stone-500">
-                      <span className="truncate">{item.model ?? "本地上传"}</span>
-                      <span className="shrink-0 tabular-nums">{formatShortTime(item.createdAt)}</span>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Lightbox Modal */}
+      {/* Lightbox Modal for Last Work Preview */}
       <dialog
         ref={dialogRef}
-        aria-label="作品预览"
+        aria-label="上次创作预览"
         className="m-auto w-full max-w-2xl rounded-3xl bg-transparent p-3 backdrop:bg-stone-950/75"
         onClick={closeLightbox}
       >
-        {previewItem && (
+        {latestImage && (
           <div
             className="rounded-3xl border border-stone-900/12 bg-[#fffefa]/96 p-4 shadow-2xl sm:p-5"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between gap-3">
               <div className="flex min-w-0 items-center gap-2">
-                <Pill className={`shrink-0 gap-1 ${sourcePillTone(previewItem)}`}>
-                  {previewItem.source === "user" ? (
+                <Pill className={`shrink-0 gap-1 ${sourcePillTone(latestImage)}`}>
+                  {latestImage.source === "user" ? (
                     <User size={11} aria-hidden="true" />
                   ) : (
                     <Sparkles size={11} aria-hidden="true" />
                   )}
-                  {sourceLabel(previewItem)}
+                  {sourceLabel(latestImage)}
                 </Pill>
-                <h3 className="truncate text-base font-semibold text-stone-950">{itemTitle(previewItem)}</h3>
+                <h3 className="truncate text-base font-semibold text-stone-950">{itemTitle(latestImage)}</h3>
               </div>
               <button
                 type="button"
@@ -874,20 +523,20 @@ export function WorkspaceEntrance({
             <div className="flex max-h-[65dvh] items-center justify-center overflow-hidden rounded-2xl border border-stone-900/10 bg-stone-950/5">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={imageSrc(previewItem.key)}
-                alt={itemTitle(previewItem)}
+                src={imageSrc(latestImage.key)}
+                alt={itemTitle(latestImage)}
                 className="max-h-[65dvh] w-auto object-contain"
               />
             </div>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <div className="font-mono text-xs text-stone-500 tabular-nums">
-                {previewItem.model ?? "本地上传"} · {formatBytes(previewItem.size)} · {formatShortTime(previewItem.createdAt)}
+                {latestImage.model ?? "本地上传"} · {formatBytes(latestImage.size)} · {formatShortTime(latestImage.createdAt)}
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
-                    attachRef(previewItem.key);
+                    attachLatest();
                     closeLightbox();
                   }}
                   className="btn-ghost h-9 px-3.5 text-xs font-medium"
@@ -895,7 +544,7 @@ export function WorkspaceEntrance({
                   引用到创作栏
                 </button>
                 <Link
-                  href={buildFolderEditHref("/workspace/images", [previewItem.key])}
+                  href={buildFolderEditHref("/workspace/images", [latestImage.key])}
                   className="btn-primary h-9 px-4 text-xs font-semibold"
                 >
                   <WandSparkles className="size-3.5" aria-hidden="true" />
