@@ -5,6 +5,7 @@ import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
+  BarChart3,
   BookOpen,
   Bot,
   Boxes,
@@ -82,7 +83,10 @@ const NAVS: Record<"console" | "workspace", { home: string; subtitle: string; gr
     groups: [
       {
         title: "概览",
-        items: [{ href: "/workspace", label: "仪表盘", icon: LayoutDashboard }],
+        items: [
+          { href: "/workspace", label: "工作台", icon: LayoutDashboard },
+          { href: "/workspace/usage", label: "用量与账单", icon: BarChart3 },
+        ],
       },
       ...mediaGroups("/workspace"),
       {

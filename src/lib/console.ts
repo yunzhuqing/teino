@@ -118,12 +118,35 @@ end`;
 
 const localDayExpr = sql<string>`to_char(${requestLogs.createdAt} AT TIME ZONE ${sql.raw(`'${DEFAULT_TIMEZONE}'`)}, 'YYYY-MM-DD')`;
 
-/** 用量与费用：总计、积分概览、按产品、按日趋势、最近创作、按 Key、按模型 */
+/** 工作台首页（快速入口）：仅查询当前用户、Key 剩余总积分与近期创作，避免首页加载重型统计聚合 */
+export async function getMyWorkspaceEntrance(recentLimit = 12) {
+  const user = await requireUserPage();
+  const [balanceRows, recentFolder] = await Promise.all([
+    db
+      .select({ balance: sum(apiKeys.creditBalance).mapWith(Number) })
+      .from(apiKeys)
+      .where(eq(apiKeys.userId, user.id)),
+    listUserImages({ userId: user.id, limit: recentLimit }).catch(() => ({
+      items: [],
+      nextCursor: null,
+      storageAvailable: false,
+    })),
+  ]);
+
+  return {
+    user: { id: user.id, name: user.name },
+    balance: balanceRows[0]?.balance ?? 0,
+    recentImages: recentFolder.items,
+    imageStorageAvailable: recentFolder.storageAvailable,
+  };
+}
+
+/** 用量与费用：总计、积分概览、按产品、按日趋势、按 Key、按模型 */
 export async function getMyUsage(range: DateRange) {
   const user = await requireUserPage();
   const where = and(eq(requestLogs.userId, user.id), gte(requestLogs.createdAt, range.start), lt(requestLogs.createdAt, range.end));
 
-  const [byKeyRows, byModelRows, byProductRows, byDayRows, lifetimeUsedRows, keys, currencyRows, recentFolder] = await Promise.all([
+  const [byKeyRows, byModelRows, byProductRows, byDayRows, lifetimeUsedRows, keys, currencyRows] = await Promise.all([
     db
       .select({ ...usageColumns, key: requestLogs.apiKeyId })
       .from(requestLogs)
@@ -154,11 +177,6 @@ export async function getMyUsage(range: DateRange) {
       .where(eq(apiKeys.userId, user.id))
       .orderBy(asc(apiKeys.createdAt)),
     loadCurrencyRows(),
-    listUserImages({ userId: user.id, limit: 6 }).catch(() => ({
-      items: [],
-      nextCursor: null,
-      storageAvailable: false,
-    })),
   ]);
 
   const byKey = mergeUsage(byKeyRows, currencyRows);
@@ -187,8 +205,6 @@ export async function getMyUsage(range: DateRange) {
     credits,
     products,
     daily,
-    recentImages: recentFolder.items,
-    imageStorageAvailable: recentFolder.storageAvailable,
     keys: [
       // 有余额但区间内无调用的 Key 也列出来，方便对照余额
       ...keys.map((k) => ({ id: k.id as string | null, name: k.name, keyPrefix: k.keyPrefix, creditBalance: k.creditBalance as string | null, usage: byKey.get(k.id) ?? zeroUsage() })),

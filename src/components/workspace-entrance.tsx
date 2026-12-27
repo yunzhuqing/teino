@@ -4,9 +4,9 @@ import { useState, type CSSProperties, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowDown,
   ArrowRight,
   ArrowUpRight,
+  BarChart3,
   Bot,
   Clapperboard,
   FolderOpen,
@@ -22,7 +22,6 @@ import {
 import { formatCreditAmount, Pill } from "./ui";
 import type { SavedImageItem } from "@/lib/gateway/image-storage";
 import { buildFolderEditHref } from "@/lib/image-upload";
-import type { CreditSummary } from "@/lib/workspace-analytics";
 
 const QUICK_PROMPTS = [
   "清晨雾气中的极简混凝土建筑，柔和自然光影，建筑摄影风格",
@@ -114,11 +113,11 @@ function sourceLabel(item: SavedImageItem): string {
 
 export function WorkspaceEntrance({
   userName,
-  credits,
+  balance,
   recentImages,
 }: {
   userName: string;
-  credits: CreditSummary;
+  balance: number;
   recentImages: SavedImageItem[];
 }) {
   const router = useRouter();
@@ -167,17 +166,18 @@ export function WorkspaceEntrance({
             >
               <Wallet className="size-3.5 text-teal-700" aria-hidden="true" />
               <span>剩余积分</span>
-              <span className={`font-mono font-semibold tabular-nums ${credits.left < 0 ? "text-rose-600" : "text-stone-950"}`}>
-                {formatCreditAmount(credits.left)}
+              <span className={`font-mono font-semibold tabular-nums ${balance < 0 ? "text-rose-600" : "text-stone-950"}`}>
+                {formatCreditAmount(balance)}
               </span>
             </Link>
-            <a
-              href="#usage-summary"
-              className="inline-flex items-center gap-1 rounded-xl border border-stone-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-stone-600 transition hover:bg-white hover:text-stone-950"
+            <Link
+              href="/workspace/usage"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-900/10 bg-white/60 px-3 py-1.5 text-xs font-medium text-stone-600 transition hover:border-teal-700/25 hover:bg-white hover:text-teal-900"
             >
-              用量与费用
-              <ArrowDown className="size-3.5" aria-hidden="true" />
-            </a>
+              <BarChart3 className="size-3.5 text-amber-700" aria-hidden="true" />
+              <span>用量与账单</span>
+              <ArrowUpRight className="size-3.5" aria-hidden="true" />
+            </Link>
           </div>
         </div>
 
