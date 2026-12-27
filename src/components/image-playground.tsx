@@ -71,10 +71,11 @@ export function ImagePlayground({
   models,
   keys,
   initialImageKeys = [],
-}: ImagePlaygroundData & { initialImageKeys?: string[] }) {
+  initialPrompt = "",
+}: ImagePlaygroundData & { initialImageKeys?: string[]; initialPrompt?: string }) {
   const [model, setModel] = useState(models[0]?.name ?? "");
   const [keyId, setKeyId] = useState(keys[0]?.id ?? "");
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(initialPrompt);
   const [size, setSize] = useState("auto");
   const [quality, setQuality] = useState("");
   const [format, setFormat] = useState("");

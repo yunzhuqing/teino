@@ -6,6 +6,7 @@ import { API_TYPES, apiKeys, creditLedger, currencies, entityTags, providers, re
 import { formatAmount, parseAmount, toBase, type CurrencyRow } from "./billing/pricing";
 import { summarizePricing } from "./model-pricing";
 import { loadCatalog, visibleEntries } from "./gateway/catalog";
+import { listUserImages } from "./gateway/image-storage";
 import type { DateRange } from "./date-range";
 import { sanitizeError } from "./gateway/sanitize";
 import { DEFAULT_TIMEZONE } from "./timezone";
@@ -117,12 +118,12 @@ end`;
 
 const localDayExpr = sql<string>`to_char(${requestLogs.createdAt} AT TIME ZONE ${sql.raw(`'${DEFAULT_TIMEZONE}'`)}, 'YYYY-MM-DD')`;
 
-/** 用量与费用：总计、积分概览、按产品、按日趋势、按 Key、按模型 */
+/** 用量与费用：总计、积分概览、按产品、按日趋势、最近创作、按 Key、按模型 */
 export async function getMyUsage(range: DateRange) {
   const user = await requireUserPage();
   const where = and(eq(requestLogs.userId, user.id), gte(requestLogs.createdAt, range.start), lt(requestLogs.createdAt, range.end));
 
-  const [byKeyRows, byModelRows, byProductRows, byDayRows, lifetimeUsedRows, keys, currencyRows] = await Promise.all([
+  const [byKeyRows, byModelRows, byProductRows, byDayRows, lifetimeUsedRows, keys, currencyRows, recentFolder] = await Promise.all([
     db
       .select({ ...usageColumns, key: requestLogs.apiKeyId })
       .from(requestLogs)
@@ -153,6 +154,11 @@ export async function getMyUsage(range: DateRange) {
       .where(eq(apiKeys.userId, user.id))
       .orderBy(asc(apiKeys.createdAt)),
     loadCurrencyRows(),
+    listUserImages({ userId: user.id, limit: 6 }).catch(() => ({
+      items: [],
+      nextCursor: null,
+      storageAvailable: false,
+    })),
   ]);
 
   const byKey = mergeUsage(byKeyRows, currencyRows);
@@ -174,12 +180,15 @@ export async function getMyUsage(range: DateRange) {
   const sortByCost = <T extends { usage: UsageBucket }>(a: T, b: T) => Number(b.usage.cost) - Number(a.usage.cost) || b.usage.requests - a.usage.requests;
 
   return {
+    user: { id: user.id, name: user.name },
     baseCurrency: currencyRows.find((c) => c.isBase)?.code ?? null,
     total,
     balance,
     credits,
     products,
     daily,
+    recentImages: recentFolder.items,
+    imageStorageAvailable: recentFolder.storageAvailable,
     keys: [
       // 有余额但区间内无调用的 Key 也列出来，方便对照余额
       ...keys.map((k) => ({ id: k.id as string | null, name: k.name, keyPrefix: k.keyPrefix, creditBalance: k.creditBalance as string | null, usage: byKey.get(k.id) ?? zeroUsage() })),
