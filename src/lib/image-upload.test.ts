@@ -10,6 +10,7 @@ import {
   buildImageEditFormData,
   parseFolderImageRefs,
   selectUploadFiles,
+  toggleImageSelection,
 } from "./image-upload";
 
 function makeFile(name: string, type: string, content = "img") {
@@ -151,4 +152,25 @@ test("buildFolderEditHref 与 parseFolderImageRefs 严格保持选择顺序并�
   assert.deepEqual(parsedUrl.searchParams.getAll("ref"), ["images/users/u1/b", "images/users/u1/a"]);
   assert.deepEqual(parseFolderImageRefs("  images/users/u1/a  "), ["images/users/u1/a"]);
   assert.deepEqual(parseFolderImageRefs(["", "k2", "k1", "k2"]), ["k2", "k1"]);
+});
+
+test("toggleImageSelection 保持多选顺序、支持取消选中并限制上限", () => {
+  const a = { key: "k1" };
+  const b = { key: "k2" };
+  const c = { key: "k3" };
+
+  const step1 = toggleImageSelection([], b, 2);
+  assert.deepEqual(step1, { items: [b], limitReached: false });
+
+  const step2 = toggleImageSelection(step1.items, a, 2);
+  assert.deepEqual(step2, { items: [b, a], limitReached: false });
+
+  const step3 = toggleImageSelection(step2.items, c, 2);
+  assert.deepEqual(step3, { items: [b, a], limitReached: true });
+
+  const step4 = toggleImageSelection(step3.items, b, 2);
+  assert.deepEqual(step4, { items: [a], limitReached: false });
+
+  const step5 = toggleImageSelection(step4.items, c, 2);
+  assert.deepEqual(step5, { items: [a, c], limitReached: false });
 });

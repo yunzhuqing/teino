@@ -115,3 +115,19 @@ export function parseFolderImageRefs(
   }
   return out;
 }
+
+/** 切换参考图选中状态：保持选择顺序，并在超出上限时返回提示。 */
+export function toggleImageSelection<T extends { key: string }>(
+  current: readonly T[],
+  target: T,
+  max = MAX_UPLOAD_IMAGES,
+): { items: T[]; limitReached: boolean } {
+  const exists = current.some((item) => item.key === target.key);
+  if (exists) {
+    return { items: current.filter((item) => item.key !== target.key), limitReached: false };
+  }
+  if (current.length >= max) {
+    return { items: [...current], limitReached: true };
+  }
+  return { items: [...current, target], limitReached: false };
+}

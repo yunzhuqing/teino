@@ -135,6 +135,7 @@ export async function getMyWorkspaceEntrance(recentLimit = 12) {
     user: { id: user.id, name: user.name },
     imageModels: playground.models,
     recentImages: recentFolder.items,
+    nextCursor: recentFolder.nextCursor,
     hasMoreImages: Boolean(recentFolder.nextCursor),
     imageStorageAvailable: recentFolder.storageAvailable,
   };
